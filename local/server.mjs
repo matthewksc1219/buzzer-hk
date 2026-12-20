@@ -7,7 +7,7 @@ import { networkInterfaces } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import {
-  createRoom, publicState, joinRoom, applyAction, setPresence,
+  createRoom, publicState, joinRoom, applyAction, applyTimeout, setPresence,
   randomCode, ROOM_TTL_MS,
 } from "../src/room-logic.js";
 
@@ -64,6 +64,9 @@ const server = http.createServer(async (req, res) => {
       if (!entry) return sendJson(res, 404, { error: "搵唔到呢間房，請檢查房號" });
       const room = entry.room;
 
+      if (req.method === "GET" && parts[3] === "ping") {
+        return sendJson(res, 200, { serverNow: Date.now() });
+      }
       if (req.method === "GET" && parts[3] === "events") {
         const creds = Object.fromEntries(url.searchParams);
         res.writeHead(200, { "content-type": "text/event-stream",
@@ -117,6 +120,12 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 500, { error: "伺服器錯誤：" + e.message });
   }
 });
+
+// Answer-countdown timeouts.
+setInterval(() => {
+  for (const entry of rooms.values())
+    if (applyTimeout(entry.room).changed) broadcast(entry);
+}, 400).unref();
 
 // Clean up stale rooms hourly.
 setInterval(() => {

@@ -1,7 +1,7 @@
 // Cloud buzzer: Cloudflare Worker + one Durable Object per room.
 // The Durable Object is the referee — buzz order is arrival order.
 import {
-  createRoom, publicState, joinRoom, applyAction, setPresence, randomCode,
+  createRoom, publicState, joinRoom, applyAction, applyTimeout, setPresence, randomCode,
 } from "./room-logic.js";
 
 function json(status, obj) {
@@ -24,6 +24,12 @@ export class BuzzerRoom {
   }
   async save() {
     await this.ctx.storage.put("room", this.room);
+    if (this.room?.answerDeadline)
+      await this.ctx.storage.setAlarm?.(this.room.answerDeadline + 50);
+  }
+  async alarm() {
+    const room = await this.load();
+    if (room && applyTimeout(room).changed) { await this.save(); this.broadcast(); }
   }
   broadcast() {
     const data = `data: ${JSON.stringify(publicState(this.room))}\n\n`;
@@ -47,6 +53,9 @@ export class BuzzerRoom {
     }
     if (!room) return json(404, { error: "搵唔到呢間房，請檢查房號" });
 
+    if (request.method === "GET" && parts[3] === "ping") {
+      return json(200, { serverNow: Date.now() });
+    }
     if (request.method === "GET" && parts[3] === "events") {
       const creds = Object.fromEntries(url.searchParams);
       let client;

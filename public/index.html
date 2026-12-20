@@ -60,6 +60,13 @@
   #buzzBtn.lost{background:#334155;color:var(--muted)}
   #buzzBtn.early{background:var(--amber);color:#451a03}
   #playerStatus{text-align:center;font-size:clamp(20px,4.5vw,32px);font-weight:700;min-height:1.4em}
+  #screenView{flex:1;display:flex;flex-direction:column;gap:14px;text-align:center}
+  #screenWinner{font-size:clamp(48px,10vw,120px);font-weight:900;line-height:1.15}
+  .optBtn{width:100%;padding:18px;font-size:22px;margin:6px 0;text-align:left}
+  details summary{cursor:pointer;font-weight:700;padding:6px 0}
+  textarea{width:100%;min-height:110px;font:inherit;padding:10px;border-radius:12px;
+    border:2px solid var(--card2);background:var(--bg);color:var(--text)}
+  .countdown{font-size:34px;font-weight:900;color:var(--amber)}
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000d;
     color:#fff;padding:12px 20px;border-radius:999px;font-size:16px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
   #toast.show{opacity:1}
@@ -83,6 +90,10 @@
       <input id="joinCode" maxlength="6" placeholder="例如 ABC234" style="text-transform:uppercase;letter-spacing:4px;font-size:22px;text-align:center">
       <label>組名</label>
       <input id="joinName" maxlength="24" placeholder="例如 第一組">
+      <label>入房密碼（如主持人有設定先填）</label>
+      <input id="joinPassword" maxlength="32" placeholder="冇就留空">
+      <label>組別顏色</label>
+      <input id="joinColor" type="color" value="#38bdf8" style="height:48px;padding:4px">
       <button class="big warn" id="joinBtn">✋ 加入搶答</button>
     </div>
   </section>
@@ -97,6 +108,7 @@
           <p class="small" style="text-align:center;margin:0">參賽者掃 QR 加入，或輸入上面房號</p>
           <div class="row" style="justify-content:center;margin-top:10px">
             <button id="copyLinkBtn">複製加入連結</button>
+            <button id="screenBtn">📺 開觀眾模式</button>
           </div>
         </div>
         <div class="card" style="overflow:auto">
@@ -105,7 +117,31 @@
           <input id="pointsInput" type="number" value="10" min="0" max="1000">
           <label>偷步鎖定（秒）</label>
           <input id="earlyInput" type="number" value="3" min="0" max="30">
+          <label>答題倒數（秒，0 = 唔限時）</label>
+          <input id="answerSecInput" type="number" value="30" min="0" max="600">
+          <label>入房密碼（留空 = 唔使密碼）</label>
+          <input id="roomPasswordInput" maxlength="32" placeholder="設定後參賽者要填啱先入到">
+          <div class="row" style="margin-top:10px">
+            <button id="lockBtn" style="flex:1">🔒 鎖房</button>
+          </div>
           <button id="saveSettingsBtn" style="margin-top:10px;width:100%">儲存設定</button>
+          <details style="margin-top:12px">
+            <summary>📝 題目模式</summary>
+            <p class="small">每行一題，格式：題目|A選項|B選項|C選項|D選項|正確字母<br>
+            例如：香港最高山峰係？|大帽山|鳳凰山|大東山|獅子山|A</p>
+            <textarea id="questionsInput" placeholder="貼上題目，每行一題"></textarea>
+            <button id="loadQuestionsBtn" style="width:100%;margin-top:8px">載入題目</button>
+            <div class="row" style="margin-top:8px">
+              <button id="prevQBtn" style="flex:1">上一題</button>
+              <button id="nextQBtn" style="flex:1">下一題</button>
+              <button id="noQBtn" style="flex:1">停用題目</button>
+            </div>
+            <div id="questionInfo" class="small" style="margin-top:8px">未載入題目（口頭答題模式）</div>
+          </details>
+          <details style="margin-top:8px">
+            <summary>🏁 分階段計劃</summary>
+            <p class="small">三語介面、廣東話語音播報、PWA、回合／淘汰賽、本地版免 Node 程式包、助理主持人。</p>
+          </details>
           <button id="clearScoresBtn" style="margin-top:8px;width:100%">清除分數重新開始</button>
         </div>
       </div>
@@ -114,6 +150,8 @@
           <div id="phaseText">第 1 題 · 等待開始</div>
           <div id="winnerName">—</div>
           <div id="orderText" class="small"></div>
+          <div id="hostCountdown" class="countdown"></div>
+          <div id="hostQuestion" style="font-size:19px;margin-top:6px"></div>
         </div>
         <div class="row">
           <button class="primary" id="armBtn" style="flex:2;padding:18px;font-size:22px">▶ 開始搶答</button>
@@ -129,6 +167,12 @@
           <table><thead><tr><th>組名</th><th>狀態</th><th>分數</th><th></th></tr></thead>
           <tbody id="playerRows"></tbody></table>
           <div id="historyBox" class="small" style="margin-top:10px"></div>
+          <div id="fastestBox" class="small" style="margin-top:6px"></div>
+          <div class="row" style="margin-top:10px">
+            <button id="exportCsvBtn">匯出 CSV</button>
+            <button id="exportPngBtn">成績圖 PNG</button>
+            <button id="shareTextBtn">複製成績文字</button>
+          </div>
         </div>
       </div>
     </div>
@@ -142,8 +186,30 @@
       <span class="pill">分數 <b id="myScore">0</b></span>
     </div>
     <div id="playerStatus">等待主持人開始…</div>
+    <div id="playerCountdown" class="countdown" style="text-align:center"></div>
+    <div id="playerQuestion" style="font-size:20px;text-align:center"></div>
+    <div id="optionsBox"></div>
     <button id="buzzBtn">等一等</button>
     <div class="card"><b>搶答次序</b><div id="playerOrder" class="small">未有人搶答</div></div>
+  </section>
+  <!-- Audience / projector -->
+  <section id="screenView" class="hidden">
+    <div class="row" style="justify-content:space-between">
+      <span class="pill">房號 <b id="screenRoom">—</b></span>
+      <span class="pill" id="screenPhase">等待開始</span>
+    </div>
+    <div class="card" style="flex:1;display:flex;flex-direction:column;justify-content:center">
+      <div id="screenQuestion" style="font-size:clamp(22px,4vw,40px);font-weight:700"></div>
+      <div id="screenWinner">—</div>
+      <div id="screenCountdown" class="countdown"></div>
+      <div id="screenOrder" style="font-size:20px;color:var(--muted)"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:220px 1fr;gap:14px">
+      <div class="card"><div id="screenQr" style="background:#fff;border-radius:12px;padding:8px"></div>
+        <div class="small">掃 QR 加入搶答</div></div>
+      <div class="card" style="text-align:left"><b>分數榜</b>
+        <table><tbody id="screenScores"></tbody></table></div>
+    </div>
   </section>
 </main>
 <div id="toast"></div>
@@ -178,7 +244,8 @@ async function api(path, body){
   if(!r.ok) throw new Error(data.error||("伺服器錯誤 "+r.status));
   return data;
 }
-function creds(){ return role==="host" ? {hostToken} : {playerId, playerToken}; }
+function creds(){ return role==="host" ? {hostToken}
+  : role==="player" ? {playerId, playerToken} : {}; }
 async function action(type, extra={}){
   try{
     const data = await api(`/api/rooms/${roomCode}/action`, {type, ...creds(), ...extra});
@@ -197,7 +264,7 @@ function connectEvents(){
 async function wakeLock(){ try{ await navigator.wakeLock?.request("screen"); }catch(e){} }
 
 function show(view){
-  for(const id of ["home","hostView","playerView"]) $(id).classList.toggle("hidden", id!==view);
+  for(const id of ["home","hostView","playerView","screenView"]) $(id).classList.toggle("hidden", id!==view);
   if(view==="hostView") $("hostView").style.display="flex";
 }
 function joinUrl(){ return `${location.origin}${location.pathname}?room=${roomCode}`; }
@@ -212,7 +279,8 @@ async function createRoom(){
 async function joinRoom(code, name){
   const saved = JSON.parse(sessionStorage.getItem("buzzer-player-"+code)||"null");
   const data = await api(`/api/rooms/${code}/join`,
-    saved && saved.name===name ? saved : {name});
+    saved && saved.name===name ? saved
+      : {name, password:$("joinPassword").value, color:$("joinColor").value});
   roomCode = code; role = "player";
   playerId = data.playerId; playerToken = data.playerToken; myName = data.name;
   sessionStorage.setItem("buzzer-player-"+code,
@@ -222,7 +290,8 @@ async function joinRoom(code, name){
 }
 function enterRoom(initialState){
   $("modePill").innerHTML = role==="host" ? `主持人 · 房號 <b>${roomCode}</b>`
-                                          : `參賽者 · 房號 <b>${roomCode}</b>`;
+    : role==="screen" ? `觀眾模式 · 房號 <b>${roomCode}</b>`
+    : `參賽者 · 房號 <b>${roomCode}</b>`;
   if(role==="host"){
     show("hostView");
     $("roomCode").textContent = roomCode;
@@ -230,6 +299,13 @@ function enterRoom(initialState){
       const qr = qrcode(0,"M"); qr.addData(joinUrl()); qr.make();
       $("qrBox").innerHTML = qr.createSvgTag(6,12);
     }catch(e){ $("qrBox").textContent = joinUrl(); }
+  }else if(role==="screen"){
+    show("screenView");
+    $("screenRoom").textContent = roomCode;
+    try{
+      const qr = qrcode(0,"M"); qr.addData(joinUrl()); qr.make();
+      $("screenQr").innerHTML = qr.createSvgTag(5,10);
+    }catch(e){ $("screenQr").textContent = joinUrl(); }
   }else{
     show("playerView");
     $("myName").textContent = myName; $("myRoom").textContent = roomCode;
@@ -257,7 +333,10 @@ function render(s){
     }
   }
   lastWinnerId = s.winnerId;
-  if(role==="host") renderHost(s); else if(role==="player") renderPlayer(s);
+  if(role==="host") renderHost(s);
+  else if(role==="player") renderPlayer(s);
+  else if(role==="screen") renderScreen(s);
+  updateCountdowns();
 }
 
 function renderHost(s){
@@ -277,11 +356,19 @@ function renderHost(s){
   $("wrongBtn").disabled = !winner;
   $("pointsInput").value = s.settings.points;
   $("earlyInput").value = s.settings.earlyLockSec;
+  $("answerSecInput").value = s.settings.answerSec;
+  $("lockBtn").textContent = s.locked ? "🔓 解鎖房間" : "🔒 鎖房";
+  $("winnerName").style.color = winner ? (winner.color||"") : "";
+  $("hostQuestion").textContent = s.question
+    ? `第 ${s.question.index+1}/${s.question.total} 題：${s.question.text}` : "";
+  $("questionInfo").textContent = s.questionCount
+    ? `已載入 ${s.questionCount} 題，而家係第 ${(s.question?.index??-1)+1} 題`
+    : "未載入題目（口頭答題模式）";
   const online = s.players.filter(p=>p.online).length;
   $("playerCount").textContent = `（${online}/${s.players.length} 組在線）`;
   $("playerRows").innerHTML = s.players.map(p=>`<tr>
-    <td><b>${escapeHtml(p.name)}</b>${p.id===s.winnerId?" 🏆":""}</td>
-    <td class="${p.online?"online":"offline"}">${p.online?"● 在線":"○ 離線"}</td>
+    <td><span style="color:${p.color||"#fff"}">⬤</span> <b>${escapeHtml(p.name)}</b>${p.id===s.winnerId?" 🏆":""}</td>
+    <td class="${p.online?"online":"offline"}">${p.online?"● 在線":"○ 離線"}${p.pingMs!=null?` · ${p.pingMs}ms`:""}</td>
     <td><b>${p.score}</b></td>
     <td style="white-space:nowrap">
       <button class="scoreBtn" data-adj="${p.id}|1">+1</button>
@@ -291,6 +378,10 @@ function renderHost(s){
     `<tr><td colspan="4" class="small">未有組別加入，請參賽者掃 QR</td></tr>`;
   $("historyBox").innerHTML = s.history.length ?
     "紀錄：" + s.history.slice(-6).map(h=>`第${h.round}題 ${escapeHtml(h.winnerName)} ${escapeHtml(h.result)}`).join("；") : "";
+  const fast = s.history.filter(h=>h.offsetMs!=null)
+    .sort((a,b)=>a.offsetMs-b.offsetMs).slice(0,3);
+  $("fastestBox").innerHTML = fast.length ? "⚡ 最快反應：" +
+    fast.map(h=>`${escapeHtml(h.winnerName)} ${(h.offsetMs/1000).toFixed(2)}秒（第${h.round}題）`).join("；") : "";
   for(const b of document.querySelectorAll("[data-adj]"))
     b.onclick=()=>{ const [id,d]=b.dataset.adj.split("|");
       action("adjustScore",{playerId:id,delta:Number(d)}).catch(()=>{}); };
@@ -335,7 +426,54 @@ function renderPlayer(s){
     status.textContent=`第 ${s.round} 題，等待主持人開始（而家撳會偷步）`;
   }
   $("playerOrder").innerHTML = orderHtml(s);
+  $("playerQuestion").textContent = s.question
+    ? `第 ${s.question.index+1} 題：${s.question.text}` : "";
+  const canAnswer = s.question && s.winnerId===playerId;
+  $("optionsBox").innerHTML = canAnswer ? s.question.options.map((o,i)=>
+    `<button class="optBtn" data-choice="${i}">${"ABCD"[i]}. ${escapeHtml(o)}</button>`).join("") : "";
+  for(const b of document.querySelectorAll("[data-choice]"))
+    b.onclick=()=>action("answer",{choice:Number(b.dataset.choice)}).catch(()=>{});
+  if(canAnswer) btn.classList.add("hidden"); else btn.classList.remove("hidden");
 }
+
+function renderScreen(s){
+  const winner = s.players.find(p=>p.id===s.winnerId);
+  $("screenPhase").textContent = `第 ${s.round} 題 · ` + (
+    s.phase==="idle" ? "等待開始" : s.phase==="armed" ? "搶答進行中！" : "搶答成功");
+  $("screenQuestion").textContent = s.question ? s.question.text : "";
+  $("screenWinner").textContent = winner ? `🏆 ${winner.name}` :
+    s.phase==="armed" ? "搶答中…" : "—";
+  $("screenWinner").style.color = winner ? (winner.color||"") : "";
+  $("screenOrder").innerHTML = orderHtml(s);
+  $("screenScores").innerHTML = s.players.map((p,i)=>
+    `<tr><td>${i+1}. <span style="color:${p.color||"#fff"}">⬤</span> ${escapeHtml(p.name)}</td>
+     <td style="text-align:right"><b>${p.score}</b></td></tr>`).join("") ||
+    `<tr><td class="small">未有組別加入</td></tr>`;
+}
+
+let lastBeepSec = null;
+function updateCountdowns(){
+  const left = state?.answerDeadline
+    ? Math.max(0, Math.ceil((state.answerDeadline - Date.now())/1000)) : null;
+  const text = left!==null && state.phase==="locked" ? `⏱ ${left} 秒` : "";
+  for(const id of ["hostCountdown","playerCountdown","screenCountdown"])
+    if($(id)) $(id).textContent = text;
+  if(left!==null && left<=5 && left>0 && left!==lastBeepSec && role==="host") beep(660,120);
+  lastBeepSec = left;
+}
+setInterval(updateCountdowns, 250);
+
+// Player ping reporting (fairness display for host)
+setInterval(async()=>{
+  if(role!=="player" || !roomCode) return;
+  const t0 = performance.now();
+  try{
+    await fetch(`/api/rooms/${roomCode}/ping`, {cache:"no-store"});
+    const ms = Math.round(performance.now()-t0);
+    await api(`/api/rooms/${roomCode}/action`,
+      {type:"reportPing", playerId, playerToken, pingMs:ms});
+  }catch(e){}
+}, 6000);
 
 // --- events ---
 $("createBtn").onclick = ()=>createRoom().catch(e=>toast(e.message));
@@ -353,7 +491,64 @@ $("correctBtn").onclick=()=>action("correct",{points:Number($("pointsInput").val
 $("wrongBtn").onclick=()=>action("wrong").catch(()=>{});
 $("saveSettingsBtn").onclick=()=>action("settings",{
   points:Number($("pointsInput").value),
-  earlyLockSec:Number($("earlyInput").value)}).then(()=>toast("設定已儲存")).catch(()=>{});
+  earlyLockSec:Number($("earlyInput").value),
+  answerSec:Number($("answerSecInput").value),
+  password:$("roomPasswordInput").value}).then(()=>toast("設定已儲存")).catch(()=>{});
+$("lockBtn").onclick=()=>action("settings",{locked:!(state&&state.locked)})
+  .then(()=>toast(state&&state.locked?"已鎖房":"已解鎖")).catch(()=>{});
+$("screenBtn").onclick=()=>window.open(
+  `${location.origin}${location.pathname}?room=${roomCode}&role=screen`,"_blank");
+$("loadQuestionsBtn").onclick=()=>{
+  const questions = $("questionsInput").value.split("\n").map(l=>l.trim()).filter(Boolean)
+    .map(l=>{ const parts=l.split("|").map(x=>x.trim());
+      const letter=(parts.pop()||"A").toUpperCase();
+      return {text:parts[0], options:parts.slice(1), correct:"ABCD".indexOf(letter)}; })
+    .filter(q=>q.text && q.options.length>=2 && q.correct>=0);
+  if(!questions.length) return toast("題目格式唔啱，請檢查");
+  action("setQuestions",{questions}).then(()=>toast(`已載入 ${questions.length} 題`)).catch(()=>{});
+};
+$("prevQBtn").onclick=()=>state?.question &&
+  action("setQuestion",{index:Math.max(0,state.question.index-1)}).catch(()=>{});
+$("nextQBtn").onclick=()=>state?.question &&
+  action("setQuestion",{index:Math.min(state.questionCount-1,state.question.index+1)}).catch(()=>{});
+$("noQBtn").onclick=()=>action("setQuestion",{index:-1}).catch(()=>{});
+function resultsText(){
+  if(!state) return "";
+  return "🔔 搶答器成績（房號 "+roomCode+"）\n" +
+    state.players.map((p,i)=>`${i+1}. ${p.name}：${p.score} 分`).join("\n");
+}
+$("shareTextBtn").onclick=async()=>{
+  try{ await navigator.clipboard.writeText(resultsText()); toast("成績文字已複製"); }
+  catch(e){ toast(resultsText()); }
+};
+$("exportCsvBtn").onclick=()=>{
+  if(!state) return;
+  const rows=[["題號","組別","結果","反應秒數"],
+    ...state.history.map(h=>[h.round,h.winnerName,h.result,
+      h.offsetMs!=null?(h.offsetMs/1000).toFixed(3):""])];
+  const csv="\ufeff"+rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download=`buzzer-${roomCode}.csv`; a.click();
+};
+$("exportPngBtn").onclick=()=>{
+  if(!state) return;
+  const c=document.createElement("canvas"); c.width=900;
+  c.height=180+state.players.length*64;
+  const x=c.getContext("2d");
+  x.fillStyle="#0f172a"; x.fillRect(0,0,c.width,c.height);
+  x.fillStyle="#f8fafc"; x.font="bold 44px sans-serif";
+  x.fillText("🔔 搶答器成績",50,75);
+  x.font="30px sans-serif";
+  state.players.forEach((p,i)=>{
+    x.fillStyle=p.color||"#f8fafc";
+    x.fillText(`${i+1}. ${p.name}`,50,150+i*64);
+    x.fillStyle="#f8fafc"; x.textAlign="right";
+    x.fillText(String(p.score),850,150+i*64); x.textAlign="left";
+  });
+  const a=document.createElement("a");
+  a.href=c.toDataURL("image/png"); a.download=`buzzer-${roomCode}.png`; a.click();
+};
 $("clearScoresBtn").onclick=()=>{ if(confirm("清除所有分數同紀錄？"))
   action("clearScores").catch(()=>{}); };
 $("copyLinkBtn").onclick=async()=>{
@@ -376,6 +571,9 @@ document.addEventListener("visibilitychange",()=>{
 (async()=>{
   const room=(params.get("room")||"").toUpperCase();
   if(room) $("joinCode").value=room;
+  if(room && params.get("role")==="screen"){
+    roomCode=room; role="screen"; enterRoom(null); return;
+  }
   if(room && params.get("role")==="host"){
     const saved=sessionStorage.getItem("buzzer-host-"+room);
     if(saved){ roomCode=room; hostToken=saved; role="host"; enterRoom(null); return; }

@@ -110,6 +110,59 @@ try {
   const rejoin = await post(`/api/rooms/${code}/join`,
     { playerId: teams[0].playerId, playerToken: teams[0].playerToken, name: "第一組" });
   assert.equal(rejoin.data.playerId, teams[0].playerId);
+  // --- batch 2: questions, countdown timeout, lock/password, ping/color ---
+  await host("settings", { answerSec: 1, password: "pw123" });
+  assert.equal((await post(`/api/rooms/${code}/join`, { name: "第四組" })).status, 401,
+    "password required");
+  const t4 = await post(`/api/rooms/${code}/join`,
+    { name: "第四組", password: "pw123", color: "#ff0000" });
+  assert.equal(t4.status, 200);
+  assert.equal(t4.data.state.players.find(p => p.name === "第四組").color, "#ff0000");
+  await host("settings", { locked: true });
+  assert.equal((await post(`/api/rooms/${code}/join`,
+    { name: "第五組", password: "pw123" })).status, 409, "locked room rejects joins");
+  await host("settings", { locked: false, password: "" });
+
+  await host("setQuestions", { questions: [
+    { text: "1+1=?", options: ["1", "2", "3"], correct: 1 },
+    { text: "天空咩色？", options: ["藍", "綠"], correct: 0 },
+  ]});
+  let st = (await host("reset")).data.state;
+  assert.equal(st.question.text, "1+1=?");
+  assert.equal(st.question.correct, undefined, "correct answer must not leak to clients");
+  await host("arm");
+  await buzz(teams[0]);
+  const ans = await post(`/api/rooms/${code}/action`,
+    { type: "answer", playerId: teams[0].playerId, playerToken: teams[0].playerToken, choice: 1 });
+  assert.equal(ans.data.state.players.find(p => p.name === "第一組").score, 20);
+  assert.equal(ans.data.state.question.text, "天空咩色？", "auto-advance question");
+  assert.ok(ans.data.state.history.at(-1).offsetMs !== null, "reaction time recorded");
+
+  // Wrong choice answer -> excluded, reopen
+  await host("arm");
+  await buzz(teams[1]);
+  const wrongAns = await post(`/api/rooms/${code}/action`,
+    { type: "answer", playerId: teams[1].playerId, playerToken: teams[1].playerToken, choice: 1 });
+  assert.equal(wrongAns.data.state.phase, "armed");
+  assert.ok(wrongAns.data.state.excluded.includes(teams[1].playerId));
+  await host("reset");
+
+  // Answer countdown timeout (answerSec=1) auto-wrongs the winner
+  await host("arm");
+  await buzz(teams[2]);
+  await sleep(1600);
+  st = hostEvents.last();
+  assert.equal(st.phase, "armed", "timeout reopens buzzing");
+  assert.match(st.history.at(-1).result, /超時/);
+  await host("settings", { answerSec: 30 });
+  await host("reset");
+
+  // Ping report shows for host
+  await post(`/api/rooms/${code}/action`,
+    { type: "reportPing", playerId: teams[0].playerId, playerToken: teams[0].playerToken, pingMs: 42 });
+  await sleep(150);
+  assert.equal(hostEvents.last().players.find(p => p.name === "第一組").pingMs, 42);
+
   hostEvents.close();
   console.log("local server tests: PASS");
 
@@ -119,6 +172,7 @@ try {
   const ctx = { storage: {
     get: async (k) => store.get(k),
     put: async (k, v) => store.set(k, structuredClone(v)),
+    setAlarm: async () => {},
   } };
   const roomObj = new BuzzerRoom(ctx);
   const call = async (p, body) => {
