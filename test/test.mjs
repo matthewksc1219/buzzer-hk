@@ -186,6 +186,23 @@ try {
   assert.equal(st.finished, false);
   await host("settings", { targetScore: 0 });
 
+  // --- integrated score system ---
+  await host("clearScores");
+  const added = await host("addTeam", { name: "手動組" });
+  const manual = added.data.state.players.find(p => p.name === "手動組");
+  assert.ok(manual, "manual team added");
+  await host("adjustScore", { playerId: manual.id, delta: 20 });
+  let sc = (await host("adjustScore", { playerId: manual.id, delta: 5 })).data.state;
+  assert.equal(sc.players.find(p => p.id === manual.id).score, 25);
+  sc = (await host("undoScore")).data.state;
+  assert.equal(sc.players.find(p => p.id === manual.id).score, 20, "undo last adjustment");
+  sc = (await host("snapshotRound", { resetScores: true })).data.state;
+  assert.equal(sc.scoreRounds.length, 1);
+  assert.equal(sc.scoreRounds[0].scores[manual.id], 20);
+  assert.equal(sc.players.find(p => p.id === manual.id).score, 0, "reset after snapshot");
+  await host("removePlayer", { playerId: manual.id });
+  await host("clearScores");
+
   hostEvents.close();
   console.log("local server tests: PASS");
 

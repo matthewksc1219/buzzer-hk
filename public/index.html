@@ -204,7 +204,18 @@
           <button class="danger" id="wrongBtn" style="flex:1;padding:16px;font-size:19px">❌ 答錯，開放下一位</button>
         </div>
         <div class="card" style="overflow:auto;flex:1;min-height:120px">
-          <b>組別同分數</b> <span class="small" id="playerCount"></span>
+          <b>🏆 計分系統</b> <span class="small" id="playerCount"></span>
+          <div class="row" style="margin:8px 0;flex-wrap:wrap" id="denomRow"></div>
+          <div class="row" style="margin-bottom:8px">
+            <input id="addTeamInput" placeholder="手動加組（唔使手機）" maxlength="24" style="flex:1">
+            <button id="addTeamBtn">加組</button>
+            <button id="undoScoreBtn">↩ 撤銷加減</button>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <button id="snapshotBtn" style="flex:1">📸 記錄本回合分數</button>
+            <button id="snapshotResetBtn" style="flex:1">記錄並歸零下一回合</button>
+          </div>
+          <div id="roundsBox" class="small"></div>
           <table><thead><tr><th>組名</th><th>狀態</th><th>分數</th><th></th></tr></thead>
           <tbody id="playerRows"></tbody></table>
           <div id="historyBox" class="small" style="margin-top:10px"></div>
@@ -481,13 +492,29 @@ function renderHost(s){
     : "未載入題目（口頭答題模式）";
   const online = s.players.filter(p=>p.online).length;
   $("playerCount").textContent = `（${online}/${s.players.length} 組在線）`;
+  if(!$("denomRow").children.length){
+    $("denomRow").innerHTML = [1,3,5,10,20,50].map(d=>
+      `<button data-denom="${d}" class="${d===window.__denom?"primary":""}">${d}分</button>`).join("") +
+      `<input id="customDenom" type="number" placeholder="自訂" style="width:90px">`;
+    for(const b of document.querySelectorAll("[data-denom]"))
+      b.onclick=()=>{ window.__denom=Number(b.dataset.denom); render(state); };
+    $("customDenom").onchange=e=>{ const v=Number(e.target.value);
+      if(v>0){ window.__denom=v; render(state); } };
+  }
+  const denom = window.__denom || 10;
+  $("roundsBox").innerHTML = (s.scoreRounds||[]).length ?
+    "<b>回合總覽</b><table>" + s.scoreRounds.map(r=>
+      `<tr><td>第${r.round}回合</td>` +
+      Object.entries(r.scores).map(([id,sc])=>
+        `<td>${escapeHtml(r.names?.[id]||"")} ${sc}</td>`).join("") + "</tr>").join("") +
+    "</table>" : "";
   $("playerRows").innerHTML = s.players.map(p=>`<tr>
     <td><span style="color:${p.color||"#fff"}">⬤</span> <b>${escapeHtml(p.name)}</b>${p.id===s.winnerId?" 🏆":""}</td>
     <td class="${p.online?"online":"offline"}">${p.online?"● 在線":"○ 離線"}${p.pingMs!=null?` · ${p.pingMs}ms`:""}</td>
     <td><b>${p.score}</b></td>
     <td style="white-space:nowrap">
-      <button class="scoreBtn" data-adj="${p.id}|1">+1</button>
-      <button class="scoreBtn" data-adj="${p.id}|-1">−1</button>
+      <button class="scoreBtn" data-adj="${p.id}|${denom}">+${denom}</button>
+      <button class="scoreBtn" data-adj="${p.id}|${-denom}">−${denom}</button>
       <button class="scoreBtn" data-remove="${p.id}">移除</button>
     </td></tr>`).join("") ||
     `<tr><td colspan="4" class="small">未有組別加入，請參賽者掃 QR</td></tr>`;
@@ -791,6 +818,15 @@ $("exportPngBtn").onclick=()=>{
   const a=document.createElement("a");
   a.href=c.toDataURL("image/png"); a.download=`buzzer-${roomCode}.png`; a.click();
 };
+$("addTeamBtn").onclick=()=>{
+  const name=$("addTeamInput").value.trim(); if(!name) return;
+  action("addTeam",{name}).then(()=>{$("addTeamInput").value="";}).catch(()=>{});
+};
+$("undoScoreBtn").onclick=()=>action("undoScore").catch(()=>{});
+$("snapshotBtn").onclick=()=>action("snapshotRound",{})
+  .then(()=>toast("已記錄本回合")).catch(()=>{});
+$("snapshotResetBtn").onclick=()=>action("snapshotRound",{resetScores:true})
+  .then(()=>toast("已記錄並歸零")).catch(()=>{});
 $("clearScoresBtn").onclick=()=>{ if(confirm("清除所有分數同紀錄？"))
   action("clearScores").catch(()=>{}); };
 $("copyLinkBtn").onclick=async()=>{

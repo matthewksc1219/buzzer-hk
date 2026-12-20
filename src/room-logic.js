@@ -39,6 +39,8 @@ export function createRoom(code, now = Date.now()) {
     settings: { points: 10, earlyLockSec: 3, answerSec: 30, totalRounds: 0, targetScore: 0 },
     finished: false,
     championId: null,
+    scoreRounds: [],
+    adjustStack: [],
     answerDeadline: null,
     locked: false,
     password: "",
@@ -80,6 +82,7 @@ export function publicState(room, now = Date.now()) {
     questionCount: room.questions.length,
     finished: room.finished,
     championId: room.championId,
+    scoreRounds: room.scoreRounds || [],
     players: Object.values(room.players)
       .map((p) => ({ id: p.id, name: p.name, score: p.score, online: !!p.online,
         color: p.color || "#38bdf8", pingMs: p.pingMs ?? null }))
@@ -367,7 +370,44 @@ export function applyAction(room, body, now = Date.now()) {
     case "adjustScore": {
       const p = room.players[body.playerId];
       if (!p || !Number.isFinite(body.delta)) return fail("參數唔啱");
-      p.score += Math.trunc(body.delta);
+      const delta = Math.max(-100000, Math.min(100000, Math.trunc(body.delta)));
+      p.score += delta;
+      (room.adjustStack ||= []).push({ playerId: p.id, delta });
+      if (room.adjustStack.length > 100) room.adjustStack.shift();
+      room.updatedAt = now;
+      return done();
+    }
+    case "undoScore": {
+      const last = (room.adjustStack || []).pop();
+      if (!last) return fail("冇嘢可以撤銷", 409);
+      const p = room.players[last.playerId];
+      if (p) p.score -= last.delta;
+      room.updatedAt = now;
+      return done();
+    }
+    case "addTeam": {
+      const name = String(body.name || "").trim().slice(0, 24);
+      if (!name) return fail("請填組名");
+      if (Object.values(room.players).some((p) => p.name === name))
+        return fail("已經有呢組", 409);
+      const id = randomToken().slice(0, 12);
+      room.players[id] = {
+        id, name, token: randomToken(), score: 0, online: false,
+        color: /^#[0-9a-f]{6}$/i.test(body.color || "") ? body.color : ["#38bdf8","#f59e0b","#22c55e","#ef4444","#a78bfa","#f472b6","#2dd4bf","#facc15"][Object.keys(room.players).length % 8],
+        pingMs: null, joinedAt: now, manual: true,
+      };
+      room.updatedAt = now;
+      return done();
+    }
+    case "snapshotRound": {
+      const scores = {};
+      for (const p of Object.values(room.players)) scores[p.id] = p.score;
+      (room.scoreRounds ||= []).push({
+        round: room.scoreRounds.length + 1, scores, at: now,
+        names: Object.fromEntries(Object.values(room.players).map(p=>[p.id,p.name])),
+      });
+      if (body.resetScores)
+        for (const p of Object.values(room.players)) p.score = 0;
       room.updatedAt = now;
       return done();
     }
@@ -377,6 +417,8 @@ export function applyAction(room, body, now = Date.now()) {
       room.round = 1;
       room.finished = false;
       room.championId = null;
+      room.scoreRounds = [];
+      room.adjustStack = [];
       room.updatedAt = now;
       return done();
     }
