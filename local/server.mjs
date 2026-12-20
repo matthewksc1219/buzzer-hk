@@ -102,7 +102,7 @@ const server = http.createServer(async (req, res) => {
         if (!result.ok) return sendJson(res, result.status || 400,
           { error: result.error, state: publicState(room) });
         return sendJson(res, 200, { ok: true, rank: result.rank,
-          winner: result.winner, state: publicState(room) });
+          winner: result.winner, correct: result.correct, done: result.done, state: publicState(room) });
       }
       return sendJson(res, 404, { error: "唔識呢個請求" });
     }

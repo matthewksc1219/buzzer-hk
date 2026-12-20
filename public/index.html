@@ -171,6 +171,31 @@
             <button id="aiGenBtn" style="width:100%;margin-top:8px">生成題目（先審批，唔會自動入庫）</button>
           </details>
           <details style="margin-top:8px">
+            <summary>🗳 觀眾投票／詞雲</summary>
+            <label>投票問題</label><input id="pollQuestion" placeholder="例如：今晚想玩邊個遊戲？">
+            <label>選項（每行一個，留空 = 詞雲開放答案）</label>
+            <textarea id="pollOptions" style="min-height:70px"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button id="startPollBtn" style="flex:1">開始投票</button>
+              <button id="endPollBtn" style="flex:1">結束投票</button>
+            </div>
+            <div id="pollResult" class="small" style="margin-top:8px"></div>
+          </details>
+          <details style="margin-top:8px">
+            <summary>📚 題庫範本包</summary>
+            <div class="row" style="flex-wrap:wrap">
+              <button data-pack="bible">聖經常識</button>
+              <button data-pack="hk">香港常識</button>
+              <button data-pack="math">小學數學</button>
+              <button data-pack="english">英文生字</button>
+            </div>
+          </details>
+          <details style="margin-top:8px">
+            <summary>🗂 賽事歷史</summary>
+            <button id="saveMatchBtn" style="width:100%">保存今場成績</button>
+            <div id="matchHistory" class="small" style="margin-top:8px"></div>
+          </details>
+          <details style="margin-top:8px">
             <summary>🏟 多房間賽事</summary>
             <label>初賽房間數</label>
             <div class="row"><input id="tourneyCount" type="number" value="4" min="2" max="8">
@@ -204,6 +229,7 @@
           <button id="modeBuzzBtn" style="flex:1">🔔 搶答模式</button>
           <button id="modeAllBtn" style="flex:1">👥 全員作答模式</button>
           <button id="revealBtn" style="flex:1">📢 公佈答案</button>
+          <button id="modeHomeworkBtn" style="flex:1">📚 功課模式</button>
         </div>
         <div class="row">
           <button class="primary" id="armBtn" style="flex:2;padding:18px;font-size:22px">▶ 開始搶答</button>
@@ -258,6 +284,8 @@
     <img id="playerQImage" style="max-width:100%;max-height:240px;border-radius:12px;display:none;margin:0 auto">
     <div id="optionsBox"></div>
     <div id="playerExplanation" style="text-align:center;font-size:18px;color:var(--accent)"></div>
+    <div id="pollBox"></div>
+    <div id="homeworkBox"></div>
     <button id="buzzBtn">等一等</button>
     <div class="card"><b>搶答次序</b><div id="playerOrder" class="small">未有人搶答</div></div>
   </section>
@@ -275,6 +303,7 @@
       <div id="screenOrder" style="font-size:20px;color:var(--muted)"></div>
       <div id="screenPodium"></div>
       <div id="screenExplanation" style="font-size:24px;color:var(--accent)"></div>
+      <div id="screenPoll"></div>
     </div>
     <div style="display:grid;grid-template-columns:220px 1fr;gap:14px">
       <div class="card"><div id="screenQr" style="background:#fff;border-radius:12px;padding:8px"></div>
@@ -510,6 +539,8 @@ function renderHost(s){
   $("podiumBox").innerHTML = podiumHtml(s);
   $("explanationBox").textContent = s.revealed && s.question?.explanation
     ? "💡 " + s.question.explanation : "";
+  $("pollResult").innerHTML = s.poll ? pollHtml(s.poll) : "";
+  $("modeHomeworkBtn").className = s.settings.mode==="homework" ? "primary" : "";
   $("modeBuzzBtn").className = s.settings.mode==="buzz" ? "primary" : "";
   $("modeAllBtn").className = s.settings.mode==="all" ? "primary" : "";
   $("armBtn").textContent = s.settings.mode==="all" ? "▶ 開始全員作答" : "▶ 開始搶答";
@@ -656,6 +687,41 @@ function renderPlayer(s){
       (s.question?.explanation ? " 💡 "+s.question.explanation : "")
     : allMode && s.phase==="armed" ? `已作答 ${s.answeredCount} 組` : "";
   if(canAnswer || allMode) btn.classList.add("hidden"); else btn.classList.remove("hidden");
+  // Poll
+  if(s.poll?.open){
+    $("pollBox").innerHTML = `<div class="card"><b>🗳 ${escapeHtml(s.poll.question)}</b>` +
+      (s.poll.options.length
+        ? s.poll.options.map((o,i)=>
+            `<button class="optBtn" data-vote="${i}">${escapeHtml(o)}</button>`).join("")
+        : `<input id="pollWord" placeholder="輸入你嘅答案" style="margin:8px 0">
+           <button class="primary" id="pollWordBtn" style="width:100%;padding:14px">提交</button>`) +
+      "</div>";
+    for(const b of document.querySelectorAll("[data-vote]"))
+      b.onclick=()=>action("vote",{choice:Number(b.dataset.vote)})
+        .then(()=>toast("已投票")).catch(()=>{});
+    const wb=$("pollWordBtn");
+    if(wb) wb.onclick=()=>action("vote",{word:$("pollWord").value})
+      .then(()=>toast("已提交")).catch(()=>{});
+  }else $("pollBox").innerHTML = s.poll ? `<div class="card">${pollHtml(s.poll)}</div>` : "";
+  // Homework
+  if(s.settings.mode==="homework"){
+    btn.classList.add("hidden");
+    const hw=s.homework?.[playerId]||{index:0,score:0,done:false};
+    const q=s.homeworkQuestions?.[hw.index];
+    $("homeworkBox").innerHTML = hw.done || !q
+      ? `<div class="card" style="text-align:center;font-size:22px">✅ 功課完成！得分 ${hw.score}</div>`
+      : `<div class="card"><b>📚 功課第 ${hw.index+1}/${s.homeworkQuestions.length} 題</b>
+         <div style="font-size:20px;margin:8px 0">${escapeHtml(q.text)}</div>` +
+        (q.type==="fill"
+          ? `<input id="hwFill" placeholder="輸入答案"><button class="primary" id="hwFillBtn" style="width:100%;padding:14px;margin-top:8px">提交</button>`
+          : q.options.map((o,i)=>
+              `<button class="optBtn" data-hw="${i}">${"ABCD"[i]}. ${escapeHtml(o)}</button>`).join("")) +
+        "</div>";
+    for(const b of document.querySelectorAll("[data-hw]"))
+      b.onclick=()=>action("homeworkAnswer",{choice:Number(b.dataset.hw)}).catch(()=>{});
+    const fb=$("hwFillBtn");
+    if(fb) fb.onclick=()=>action("homeworkAnswer",{text:$("hwFill").value}).catch(()=>{});
+  }else $("homeworkBox").innerHTML="";
 }
 
 function renderScreen(s){
@@ -673,6 +739,7 @@ function renderScreen(s){
   $("screenPodium").innerHTML = podiumHtml(s);
   $("screenExplanation").textContent = s.revealed && s.question?.explanation
     ? "💡 " + s.question.explanation : "";
+  $("screenPoll").innerHTML = s.poll ? pollHtml(s.poll) : "";
   $("screenScores").innerHTML = s.players.map((p,i)=>
     `<tr><td>${i+1}. <span style="color:${p.color||"#fff"}">⬤</span> ${escapeHtml(p.name)}</td>
      <td style="text-align:right"><b>${p.score}</b></td></tr>`).join("") ||
@@ -876,6 +943,100 @@ document.addEventListener("visibilitychange",()=>{
     api(`/api/rooms/${roomCode}/action`,
       {type:"reportAway",playerId,playerToken}).catch(()=>{});
 });
+function pollHtml(poll){
+  if(!poll) return "";
+  if(poll.options.length){
+    const total=Math.max(1,poll.counts.reduce((a,b)=>a+b,0));
+    return `<b>${escapeHtml(poll.question)}</b>` + poll.options.map((o,i)=>
+      `<div style="margin:6px 0;text-align:left">${escapeHtml(o)}：${poll.counts[i]} 票
+       <div style="background:var(--accent);height:18px;border-radius:6px;width:${Math.round(poll.counts[i]/total*100)}%"></div></div>`).join("");
+  }
+  const freq={};
+  for(const w of poll.words) freq[w]=(freq[w]||0)+1;
+  return `<b>${escapeHtml(poll.question)}</b><div style="line-height:1.6">` +
+    Object.entries(freq).map(([w,n])=>
+      `<span style="font-size:${16+n*8}px;margin:4px">${escapeHtml(w)}</span>`).join("") + "</div>";
+}
+$("startPollBtn").onclick=()=>action("startPoll",{
+  question:$("pollQuestion").value,
+  options:$("pollOptions").value.split("\n").map(x=>x.trim()).filter(Boolean)})
+  .then(()=>toast("投票開始")).catch(()=>{});
+$("endPollBtn").onclick=()=>action("endPoll").catch(()=>{});
+$("modeHomeworkBtn").onclick=()=>{
+  const days=prompt("功課限期（幾多日後截止？）","7");
+  if(days===null) return;
+  action("settings",{mode:"homework",
+    homeworkDeadline:Date.now()+Number(days)*86400000})
+    .then(()=>toast("功課模式：學生用加入連結隨時入嚟答")).catch(()=>{});
+};
+const PACKS={
+bible:`邊個帶領以色列人出埃及？|摩西|大衛|所羅門|亞伯拉罕|A||出埃及記記載摩西帶領以色列人離開埃及
+耶穌喺邊度出生？|拿撒勒|伯利恆|耶路撒冷|加利利|B
+挪亞方舟上面有幾多種動物？|每種一對|每種七對|每種一對，潔淨嘅七對|冇動物|C
+邊個係耶穌嘅門徒？|彼得|保羅|路加|提摩太|A
+大衛用咩打敗歌利亞？|劍|弓箭|機弦同石頭|長矛|C
+聖經第一卷書係？|出埃及記|創世記|詩篇|馬太福音|B
+耶穌行嘅第一個神蹟係？|醫治瞎子|水變酒|餵飽五千人|平靜風浪|B
+邊個出賣耶穌？|彼得|約翰|猶大|多馬|C
+十誡係邊個頒佈俾摩西？|天使|上帝|法老|祭司|B
+耶穌復活係邊一日？|星期五|星期六|星期日|星期一|C`,
+hk:`香港最高山峰係？|大帽山|鳳凰山|大東山|獅子山|A||大帽山高957米
+香港有幾多區？|16區|18區|20區|12區|B
+港鐵第一條線係？|荃灣綫|觀塘綫|港島綫|東鐵綫|B
+香港回歸係邊一年？|1995|1996|1997|1998|C
+邊個係香港最大島嶼？|香港島|大嶼山|南丫島|長洲|B
+天星小輪來往邊兩個碼頭？|中環同尖沙咀|灣仔同紅磡|北角同九龍城|西灣河同觀塘|A
+香港國際機場喺邊度？|啟德|赤鱲角|石崗|屯門|B
+邊條隧道係香港第一條海底隧道？|東區海底隧道|西區海底隧道|紅磡海底隧道|將軍澳隧道|C
+香港嘅市花係？|洋紫荊|杜鵑|蘭花|玫瑰|A
+大佛喺邊度？|大嶼山寶蓮寺|沙田萬佛寺|黃大仙祠|車公廟|A`,
+math:`7 + 8 = ?|13|14|15|16|C
+9 × 6 = ?|52|54|56|48|B
+100 − 37 = ?|63|67|73|57|A
+邊個係質數？|9|15|17|21|C
+1/2 + 1/4 = ?|2/6|3/4|1/6|2/4|B
+正方形邊長5，周界係？|10|15|20|25|C
+3.5 + 2.7 = ?|5.2|6.2|6.12|5.12|B
+邊個最大？|0.9|0.99|0.909|0.099|B
+12嘅因數有幾多個？|4|5|6|8|C
+一小時有幾多秒？|600|3600|360|6000|B`,
+english:`"Apple" 係咩意思？|橙|蘋果|香蕉|提子|B
+邊個係 "happy" 嘅相反詞？|glad|joyful|sad|excited|C
+"She ___ to school every day."|go|goes|going|gone|B
+邊個係動物？|table|elephant|chair|book|B
+"Library" 係咩地方？|醫院|圖書館|市場|車站|B
+邊個拼寫正確？|recieve|receive|receve|reseive|B
+"Fast" 嘅同義詞係？|slow|quick|late|weak|B
+"I have two ___."|child|childs|children|childrens|C
+邊個係顏色？|purple|table|happy|run|A
+"Yesterday" 係指？|聽日|今日|琴日|下星期|C`};
+for(const b of document.querySelectorAll("[data-pack]"))
+  b.onclick=()=>{
+    const questions=parseQuestions(PACKS[b.dataset.pack]);
+    action("setQuestions",{questions})
+      .then(()=>toast(`已載入範本包 ${questions.length} 題`)).catch(()=>{});
+  };
+function renderMatchHistory(){
+  const list=JSON.parse(localStorage.getItem("buzzer-matches")||"[]");
+  const totals={};
+  for(const m of list) for(const p of m.players)
+    totals[p.name]=(totals[p.name]||0)+p.score;
+  $("matchHistory").innerHTML = list.length ?
+    list.slice(-5).reverse().map(m=>
+      `${m.date}：${m.players.map(p=>`${escapeHtml(p.name)} ${p.score}`).join("、")}`).join("<br>") +
+    "<br><b>跨場總分：</b>" + Object.entries(totals).sort((a,b)=>b[1]-a[1])
+      .map(([n,sc])=>`${escapeHtml(n)} ${sc}`).join("、")
+    : "未有保存嘅賽事";
+}
+$("saveMatchBtn").onclick=()=>{
+  if(!state) return;
+  const list=JSON.parse(localStorage.getItem("buzzer-matches")||"[]");
+  list.push({date:new Date().toLocaleDateString("zh-HK"),
+    players:state.players.map(p=>({name:p.name,score:p.score}))});
+  localStorage.setItem("buzzer-matches",JSON.stringify(list));
+  renderMatchHistory(); toast("已保存今場成績");
+};
+renderMatchHistory();
 $("langSel").value=lang;
 $("langSel").onchange=()=>{ lang=$("langSel").value;
   localStorage.setItem("buzzer-lang",lang); applyLang(); };

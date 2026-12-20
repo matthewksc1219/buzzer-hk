@@ -40,6 +40,8 @@ export function createRoom(code, now = Date.now()) {
     answers: {},
     answerLog: [],
     revealed: false,
+    poll: null,
+    homework: {},
     finished: false,
     championId: null,
     scoreRounds: [],
@@ -66,7 +68,8 @@ export function publicState(room, now = Date.now()) {
       name: b.name,
       rank: i + 1,
       offsetMs: b.offsetMs,
-      diffMs: i === 0 ? 0 : b.offsetMs - room.buzzes[0].offsetMs,
+      adjustedMs: b.adjustedMs ?? b.offsetMs,
+      diffMs: i === 0 ? 0 : (b.adjustedMs ?? b.offsetMs) - (room.buzzes[0].adjustedMs ?? room.buzzes[0].offsetMs),
     })),
     excluded: room.excluded,
     earlyUntil: room.earlyUntil,
@@ -95,6 +98,16 @@ export function publicState(room, now = Date.now()) {
     answeredCount: Object.keys(room.answers || {}).length,
     answers: room.revealed ? (room.answers || {}) : {},
     answerLog: (room.answerLog || []).slice(-200),
+    poll: room.poll ? { question: room.poll.question, options: room.poll.options,
+      open: room.poll.open,
+      counts: room.poll.options.map((_, i) =>
+        Object.values(room.poll.votes).filter((v) => v === i).length),
+      words: room.poll.words.slice(-100) } : null,
+    homework: room.homework || {},
+    homeworkQuestions: room.settings.mode === "homework"
+      ? room.questions.map((q, i) => ({ index: i, text: q.text, options: q.options,
+          type: q.type || "mc", image: q.image || "" }))
+      : [],
     players: Object.values(room.players)
       .map((p) => ({ id: p.id, name: p.name, score: p.score, online: !!p.online,
         color: p.color || "#38bdf8", pingMs: p.pingMs ?? null, awayCount: p.awayCount || 0 }))
@@ -236,15 +249,19 @@ export function applyAction(room, body, now = Date.now()) {
     }
     // phase armed or locked: record order even after first buzz,
     // so the host sees the full 1st/2nd/3rd order.
-    room.buzzes.push({
-      playerId: p.id,
-      name: p.name,
-      at: now,
-      offsetMs: room.armedAt ? now - room.armedAt : 0,
-    });
+    const offsetMs = room.armedAt ? now - room.armedAt : 0;
+    // Latency compensation: subtract half the round-trip ping.
+    const adjustedMs = Math.max(0, offsetMs - Math.round((p.pingMs || 0) / 2));
+    room.buzzes.push({ playerId: p.id, name: p.name, at: now, offsetMs, adjustedMs });
+    room.buzzes.sort((a, b) => (a.adjustedMs ?? a.offsetMs) - (b.adjustedMs ?? b.offsetMs));
     if (room.phase === "armed") {
       room.phase = "locked";
-      room.winnerId = p.id;
+      room.winnerId = room.buzzes[0].playerId;
+      setDeadline(room, now);
+    } else if (room.phase === "locked" && room.buzzes[0].playerId !== room.winnerId &&
+        now - room.buzzes[0].at < 2000) {
+      // A later arrival with lower adjusted time takes the win.
+      room.winnerId = room.buzzes[0].playerId;
       setDeadline(room, now);
     }
     room.updatedAt = now;
@@ -296,6 +313,44 @@ export function applyAction(room, body, now = Date.now()) {
     return done();
   }
 
+  if (type === "vote") {
+    const p = playerOf(room, body);
+    if (!p) return fail("未加入房間", 401);
+    if (!room.poll?.open) return fail("投票未開始", 409);
+    if (room.poll.options.length) {
+      const c = Math.trunc(body.choice);
+      if (!(c >= 0 && c < room.poll.options.length)) return fail("選項唔啱");
+      room.poll.votes[p.id] = c;
+    } else {
+      const word = String(body.word || "").trim().slice(0, 30);
+      if (!word) return fail("請輸入答案");
+      room.poll.words.push(word);
+    }
+    room.updatedAt = now;
+    return done();
+  }
+  if (type === "homeworkAnswer") {
+    const p = playerOf(room, body);
+    if (!p) return fail("未加入房間", 401);
+    if (room.settings.mode !== "homework") return fail("唔係功課模式", 409);
+    if (room.settings.homeworkDeadline && now > room.settings.homeworkDeadline)
+      return fail("功課已過限期", 409);
+    const hw = (room.homework ||= {})[p.id] ||= { index: 0, score: 0, done: false, log: [] };
+    if (hw.done) return fail("你已經交咗功課", 409);
+    const q = room.questions[hw.index];
+    if (!q) { hw.done = true; return done(); }
+    const ok = gradeAnswer(q, body);
+    if (ok) { hw.score += room.settings.points; p.score += room.settings.points; }
+    hw.log.push({ question: q.text, correct: ok });
+    (room.answerLog ||= []).push({ round: hw.index + 1, question: q.text,
+      name: p.name, correct: ok, points: ok ? room.settings.points : 0,
+      elapsedMs: null, at: now });
+    hw.index += 1;
+    if (hw.index >= room.questions.length) hw.done = true;
+    room.updatedAt = now;
+    return done({ correct: ok, done: hw.done });
+  }
+
   // Everything below is host-only.
   if (!isHost(room, body)) return fail("主持人權限不足", 401);
 
@@ -313,6 +368,19 @@ export function applyAction(room, body, now = Date.now()) {
       room.answerDeadline = room.settings.mode === "all"
         ? now + (room.settings.answerSec > 0 ? room.settings.answerSec : 30) * 1000
         : null;
+      room.updatedAt = now;
+      return done();
+    }
+    case "startPoll": {
+      room.poll = { question: String(body.question || "").slice(0, 200),
+        options: (Array.isArray(body.options) ? body.options : []).slice(0, 6)
+          .map((o) => String(o).slice(0, 60)).filter(Boolean),
+        open: true, votes: {}, words: [] };
+      room.updatedAt = now;
+      return done();
+    }
+    case "endPoll": {
+      if (room.poll) room.poll.open = false;
       room.updatedAt = now;
       return done();
     }
@@ -414,7 +482,9 @@ export function applyAction(room, body, now = Date.now()) {
         room.settings.totalRounds = Math.max(0, Math.min(200, Math.trunc(body.totalRounds)));
       if (Number.isFinite(body.targetScore))
         room.settings.targetScore = Math.max(0, Math.min(100000, Math.trunc(body.targetScore)));
-      if (body.mode === "buzz" || body.mode === "all") room.settings.mode = body.mode;
+      if (["buzz","all","homework"].includes(body.mode)) room.settings.mode = body.mode;
+      if (Number.isFinite(body.homeworkDeadline))
+        room.settings.homeworkDeadline = Math.trunc(body.homeworkDeadline) || null;
       if (typeof body.locked === "boolean") room.locked = body.locked;
       if (typeof body.password === "string") room.password = body.password.slice(0, 32);
       room.updatedAt = now;

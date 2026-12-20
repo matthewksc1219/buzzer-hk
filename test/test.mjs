@@ -246,6 +246,39 @@ try {
   await host("settings", { mode: "buzz" });
   await host("clearScores");
 
+  // --- batch 6: poll, homework, latency compensation ---
+  await host("startPoll", { question: "玩邊個？", options: ["甲遊戲", "乙遊戲"] });
+  await post(`/api/rooms/${code}/action`,
+    { type: "vote", playerId: teams[0].playerId, playerToken: teams[0].playerToken, choice: 0 });
+  await post(`/api/rooms/${code}/action`,
+    { type: "vote", playerId: teams[1].playerId, playerToken: teams[1].playerToken, choice: 0 });
+  await sleep(150);
+  assert.deepEqual(hostEvents.last().poll.counts, [2, 0]);
+  await host("startPoll", { question: "用一個詞形容今日", options: [] });
+  await post(`/api/rooms/${code}/action`,
+    { type: "vote", playerId: teams[0].playerId, playerToken: teams[0].playerToken, word: "開心" });
+  await sleep(150);
+  assert.deepEqual(hostEvents.last().poll.words, ["開心"]);
+  await host("endPoll");
+
+  await host("clearScores");
+  await host("setQuestions", { questions: [
+    { text: "1+1=?", options: ["1", "2"], correct: 1 },
+    { text: "2+2=?", options: ["3", "4"], correct: 1 },
+  ]});
+  await host("settings", { mode: "homework", homeworkDeadline: Date.now() + 86400000 });
+  const hwAns = (choice) => post(`/api/rooms/${code}/action`,
+    { type: "homeworkAnswer", playerId: teams[0].playerId,
+      playerToken: teams[0].playerToken, choice });
+  let hw = await hwAns(1);
+  assert.equal(hw.data.correct, true);
+  hw = await hwAns(1);
+  assert.equal(hw.data.done, true);
+  assert.equal(hw.data.state.homework[teams[0].playerId].score, 20);
+  assert.equal((await hwAns(1)).status, 409, "already submitted");
+  await host("settings", { mode: "buzz" });
+  await host("clearScores");
+
   hostEvents.close();
   console.log("local server tests: PASS");
 
