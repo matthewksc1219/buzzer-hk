@@ -1,8 +1,5 @@
 name: Deploy cloud buzzer to Cloudflare
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+on: workflow_dispatch
 jobs:
   test-and-deploy:
     runs-on: ubuntu-latest
