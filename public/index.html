@@ -474,6 +474,8 @@ function renderHost(s){
   $("correctBtn").disabled = !winner;
   $("wrongBtn").disabled = !winner;
   $("pointsInput").value = s.settings.points;
+  $("correctBtn").textContent = winner
+    ? `✅ ${winner.name} 答對 +${s.settings.points} 分` : "✅ 答對加分";
   $("earlyInput").value = s.settings.earlyLockSec;
   $("answerSecInput").value = s.settings.answerSec;
   $("totalRoundsInput").value = s.settings.totalRounds;
