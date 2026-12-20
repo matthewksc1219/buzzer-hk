@@ -154,7 +154,31 @@
             <div id="questionInfo" class="small" style="margin-top:8px">未載入題目（口頭答題模式）</div>
           </details>
           <details style="margin-top:8px">
+            <summary>🤖 AI 出題（自備 key）</summary>
+            <label>主題</label><input id="aiTopic" placeholder="例如：香港歷史、聖經常識">
+            <label>題數／難度</label>
+            <div class="row"><input id="aiCount" type="number" value="10" min="1" max="50">
+            <input id="aiLevel" placeholder="難度（易／中／難）" value="中"></div>
+            <label>AI API 網址（OpenAI 相容）</label>
+            <input id="aiBase" value="https://api.openai.com/v1">
+            <label>模型</label><input id="aiModel" value="gpt-4o-mini">
+            <label>API Key（只存呢部機，唔會上傳伺服器）</label>
+            <input id="aiKey" type="password" placeholder="sk-...">
+            <button id="aiGenBtn" style="width:100%;margin-top:8px">生成題目（先審批，唔會自動入庫）</button>
+          </details>
+          <details style="margin-top:8px">
+            <summary>🏟 多房間賽事</summary>
+            <label>初賽房間數</label>
+            <div class="row"><input id="tourneyCount" type="number" value="4" min="2" max="8">
+            <button id="tourneyBtn">開賽事房間</button></div>
+            <div id="tourneyList" class="small" style="margin-top:8px"></div>
+            <button id="finalBtn" style="width:100%;margin-top:8px">🏆 開決賽房（晉級組入新房）</button>
+          </details>
+          <details style="margin-top:8px">
             <summary>🏁 分階段計劃</summary>
+            <p class="small">觀眾投票互動、實體藍牙搶答掣、自訂主題皮膚、教會／學校題庫範本包。</p></details>
+          <details style="margin-top:8px" class="hidden">
+            <summary>舊分階段</summary>
             <p class="small">三語介面、廣東話語音播報、PWA、回合／淘汰賽、本地版免 Node 程式包、助理主持人。</p>
           </details>
           <button id="clearScoresBtn" style="margin-top:8px;width:100%">清除分數重新開始</button>
@@ -185,10 +209,13 @@
           <tbody id="playerRows"></tbody></table>
           <div id="historyBox" class="small" style="margin-top:10px"></div>
           <div id="fastestBox" class="small" style="margin-top:6px"></div>
+          <div id="analysisBox" class="small" style="margin-top:6px"></div>
           <div class="row" style="margin-top:10px">
             <button id="exportCsvBtn">匯出 CSV</button>
             <button id="exportPngBtn">成績圖 PNG</button>
             <button id="shareTextBtn">複製成績文字</button>
+            <button id="masterBtn">同步去計分 MASTER</button>
+            <button id="overlayBtn">🎥 直播 overlay</button>
           </div>
         </div>
       </div>
@@ -241,6 +268,14 @@
     <div class="row">
       <button id="remoteReset" style="flex:1;padding:18px">重設本題</button>
       <button id="remoteNext" style="flex:1;padding:18px">下一題</button>
+    </div>
+  </section>
+  <!-- Live overlay (OBS browser source, transparent) -->
+  <section id="overlayView" class="hidden" style="position:fixed;inset:auto 0 0 0;padding:18px">
+    <div id="overlayBar" style="background:rgba(15,23,42,.82);border-radius:16px;
+      padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:16px">
+      <div id="overlayWinner" style="font-size:34px;font-weight:900">🔔 搶答器</div>
+      <div id="overlayScores" style="font-size:20px;text-align:right"></div>
     </div>
   </section>
 </main>
@@ -325,7 +360,7 @@ function connectEvents(){
 async function wakeLock(){ try{ await navigator.wakeLock?.request("screen"); }catch(e){} }
 
 function show(view){
-  for(const id of ["home","hostView","playerView","screenView","remoteView"]) $(id).classList.toggle("hidden", id!==view);
+  for(const id of ["home","hostView","playerView","screenView","remoteView","overlayView"]) $(id).classList.toggle("hidden", id!==view);
   if(view==="hostView") $("hostView").style.display="flex";
 }
 function joinUrl(){ return `${location.origin}${location.pathname}?room=${roomCode}`; }
@@ -353,6 +388,7 @@ function enterRoom(initialState){
   $("modePill").innerHTML = role==="host" ? `主持人 · 房號 <b>${roomCode}</b>`
     : role==="screen" ? `觀眾模式 · 房號 <b>${roomCode}</b>`
     : role==="remote" ? `主持遙控 · 房號 <b>${roomCode}</b>`
+    : role==="overlay" ? `直播 overlay · 房號 <b>${roomCode}</b>`
     : `參賽者 · 房號 <b>${roomCode}</b>`;
   if(role==="host"){
     show("hostView");
@@ -361,6 +397,9 @@ function enterRoom(initialState){
       const qr = qrcode(0,"M"); qr.addData(joinUrl()); qr.make();
       $("qrBox").innerHTML = qr.createSvgTag(6,12);
     }catch(e){ $("qrBox").textContent = joinUrl(); }
+  }else if(role==="overlay"){
+    document.body.style.background="transparent";
+    show("overlayView");
   }else if(role==="remote"){
     show("remoteView");
   }else if(role==="screen"){
@@ -404,6 +443,7 @@ function render(s){
   else if(role==="player") renderPlayer(s);
   else if(role==="screen") renderScreen(s);
   else if(role==="remote") renderRemote(s);
+  else if(role==="overlay") renderOverlay(s);
   updateCountdowns();
 }
 
@@ -457,6 +497,18 @@ function renderHost(s){
     .sort((a,b)=>a.offsetMs-b.offsetMs).slice(0,3);
   $("fastestBox").innerHTML = fast.length ? "⚡ 最快反應：" +
     fast.map(h=>`${escapeHtml(h.winnerName)} ${(h.offsetMs/1000).toFixed(2)}秒（第${h.round}題）`).join("；") : "";
+  const stats = {};
+  for(const h of s.history){
+    const t = stats[h.winnerName] ||= {ok:0,bad:0,times:[]};
+    if(h.result==="答對") t.ok++; else t.bad++;
+    if(h.offsetMs!=null) t.times.push(h.offsetMs);
+  }
+  $("analysisBox").innerHTML = Object.keys(stats).length ?
+    "📊 賽後分析：" + Object.entries(stats).map(([name,t])=>{
+      const total=t.ok+t.bad, acc=total?Math.round(t.ok/total*100):0;
+      const avg=t.times.length?(t.times.reduce((a,b)=>a+b,0)/t.times.length/1000).toFixed(2):"—";
+      return `${escapeHtml(name)} 答對率 ${acc}%（${t.ok}/${total}）平均反應 ${avg}秒`;
+    }).join("；") : "";
   for(const b of document.querySelectorAll("[data-adj]"))
     b.onclick=()=>{ const [id,d]=b.dataset.adj.split("|");
       action("adjustScore",{playerId:id,delta:Number(d)}).catch(()=>{}); };
@@ -633,6 +685,64 @@ document.addEventListener("keydown",(e)=>{
   else if(e.key.toLowerCase()==="x") action("wrong").catch(()=>{});
   else if(e.key.toLowerCase()==="n") action("next").catch(()=>{});
 });
+function renderOverlay(s){
+  const w=s.players.find(p=>p.id===s.winnerId);
+  $("overlayWinner").textContent = s.finished ? "🏆 比賽完結" :
+    w ? `🏆 ${w.name} 搶答成功` : s.phase==="armed" ? "🔔 搶答進行中…" : "🔔 搶答器";
+  $("overlayWinner").style.color = w ? (w.color||"#f8fafc") : "#f8fafc";
+  $("overlayScores").innerHTML = s.players.slice(0,4)
+    .map(p=>`${escapeHtml(p.name)} <b>${p.score}</b>`).join("　");
+}
+$("overlayBtn").onclick=()=>window.open(
+  `${location.origin}${location.pathname}?room=${roomCode}&role=overlay`,"_blank");
+$("masterBtn").onclick=()=>{
+  if(!state) return;
+  const data = state.players.map(p=>({name:p.name,score:p.score,color:p.color}));
+  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(data))))
+    .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  window.open(`https://matthewksc1219.github.io/score-master/#buzzer=${encoded}`,"_blank");
+  toast("已開啟計分 MASTER 並同步分數");
+};
+async function createRoomLink(){
+  const data = await api("/api/rooms",{});
+  return `${location.origin}${location.pathname}?room=${data.code}&role=host&host=${data.hostToken}`;
+}
+$("tourneyBtn").onclick=async()=>{
+  const n=Math.max(2,Math.min(8,Number($("tourneyCount").value)||4));
+  const links=[];
+  for(let i=0;i<n;i++) links.push(await createRoomLink());
+  localStorage.setItem("buzzer-tourney",JSON.stringify(links));
+  $("tourneyList").innerHTML = links.map((l,i)=>
+    `初賽房 ${i+1}：<a href="${l}" target="_blank" style="color:var(--accent)">主持連結</a>`).join("<br>");
+  toast(`已開 ${n} 間初賽房`);
+};
+$("finalBtn").onclick=async()=>{
+  const link=await createRoomLink();
+  try{ await navigator.clipboard.writeText(link); }catch(e){}
+  window.open(link,"_blank");
+  toast("決賽房已開，主持連結已複製；晉級組掃新房 QR 加入");
+};
+$("aiKey").value = localStorage.getItem("buzzer-ai-key")||"";
+$("aiGenBtn").onclick=async()=>{
+  const key=$("aiKey").value.trim(), topic=$("aiTopic").value.trim();
+  if(!key) return toast("請先填 AI API Key");
+  if(!topic) return toast("請先填主題");
+  localStorage.setItem("buzzer-ai-key",key);
+  toast("AI 出題中…");
+  try{
+    const res=await fetch($("aiBase").value.replace(/\/$/,"")+"/chat/completions",{
+      method:"POST",
+      headers:{"content-type":"application/json","authorization":"Bearer "+key},
+      body:JSON.stringify({model:$("aiModel").value,temperature:0.7,messages:[
+        {role:"system",content:"你係出題助手。只輸出題目，每行一題，格式：題目|A選項|B選項|C選項|D選項|正確字母。唔好加編號或解釋。"},
+        {role:"user",content:`主題：${topic}，難度：${$("aiLevel").value}，出 ${$("aiCount").value} 題四選一，繁體中文。`}]})});
+    const data=await res.json();
+    const text=data.choices?.[0]?.message?.content||"";
+    if(!text) throw new Error(data.error?.message||"AI 無回覆");
+    $("questionsInput").value=text.trim();
+    toast("題目已生成，請檢查後撳「載入題目」");
+  }catch(e){ toast("AI 出題失敗："+e.message); }
+};
 $("langSel").value=lang;
 $("langSel").onchange=()=>{ lang=$("langSel").value;
   localStorage.setItem("buzzer-lang",lang); applyLang(); };
@@ -703,6 +813,9 @@ document.addEventListener("visibilitychange",()=>{
 (async()=>{
   const room=(params.get("room")||"").toUpperCase();
   if(room) $("joinCode").value=room;
+  if(room && params.get("role")==="overlay"){
+    roomCode=room; role="overlay"; enterRoom(null); return;
+  }
   if(room && params.get("role")==="remote" && params.get("host")){
     roomCode=room; hostToken=params.get("host"); role="remote"; enterRoom(null); return;
   }

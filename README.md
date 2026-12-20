@@ -62,3 +62,13 @@ node test/test.mjs
 - **本地一鍵包＋PWA**：GitHub Actions 打包 Mac／Windows／Linux 單一程式（Node SEA，唔使裝 Node）；雲端版可加到主畫面。
 
 分階段：AI 出題、計分系統 MASTER 連動、多房間賽事、直播 overlay、賽後分析。
+
+## 第四批功能（2026-12-20）
+
+- **AI 出題**：主持人自備 OpenAI 相容 API key（只存裝置），生成題目先審批再入庫。
+- **計分 MASTER 連動**：一撳將組名／分數／顏色同步去計分系統 MASTER。
+- **多房間賽事**：一鍵開多間初賽房＋決賽房連結。
+- **直播 overlay**：`?room=房號&role=overlay` 透明底畫面，OBS browser source 用。
+- **賽後分析**：每組答對率同平均反應時間。
+
+分階段：觀眾投票、藍牙搶答掣、主題皮膚、題庫範本包。
