@@ -36,7 +36,10 @@ export function createRoom(code, now = Date.now()) {
     buzzes: [], // {playerId, name, at, offsetMs}
     excluded: [], // playerIds barred for the rest of this round (wrong answer)
     earlyUntil: {}, // playerId -> timestamp
-    settings: { points: 10, earlyLockSec: 3, answerSec: 30, totalRounds: 0, targetScore: 0 },
+    settings: { points: 10, earlyLockSec: 3, answerSec: 30, totalRounds: 0, targetScore: 0, mode: "buzz" },
+    answers: {},
+    answerLog: [],
+    revealed: false,
     finished: false,
     championId: null,
     scoreRounds: [],
@@ -77,15 +80,24 @@ export function publicState(room, now = Date.now()) {
           options: room.questions[room.currentQuestion].options,
           category: room.questions[room.currentQuestion].category || "",
           difficulty: room.questions[room.currentQuestion].difficulty || "",
-          image: room.questions[room.currentQuestion].image || "" }
+          image: room.questions[room.currentQuestion].image || "",
+          type: room.questions[room.currentQuestion].type || "mc",
+          explanation: room.revealed ? (room.questions[room.currentQuestion].explanation || "") : "",
+          correct: room.revealed ? room.questions[room.currentQuestion].correct : null,
+          corrects: room.revealed ? (room.questions[room.currentQuestion].corrects || []) : null,
+          answerText: room.revealed ? (room.questions[room.currentQuestion].answerText || "") : "" }
       : null,
     questionCount: room.questions.length,
     finished: room.finished,
     championId: room.championId,
     scoreRounds: room.scoreRounds || [],
+    revealed: !!room.revealed,
+    answeredCount: Object.keys(room.answers || {}).length,
+    answers: room.revealed ? (room.answers || {}) : {},
+    answerLog: (room.answerLog || []).slice(-200),
     players: Object.values(room.players)
       .map((p) => ({ id: p.id, name: p.name, score: p.score, online: !!p.online,
-        color: p.color || "#38bdf8", pingMs: p.pingMs ?? null }))
+        color: p.color || "#38bdf8", pingMs: p.pingMs ?? null, awayCount: p.awayCount || 0 }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)),
     history: room.history.slice(-20),
     serverNow: now,
@@ -143,6 +155,8 @@ function setDeadline(room, now) {
 export function applyTimeout(room, now = Date.now()) {
   if (room.phase !== "locked" || !room.answerDeadline || room.answerDeadline > now)
     return { ok: false, changed: false };
+  if (room.settings.mode === "all" && room.phase === "armed")
+    return revealAll(room, now);
   const result = applyAction(room, { type: "wrong", hostToken: room.hostToken }, now);
   if (result.ok) {
     const last = room.history[room.history.length - 1];
@@ -158,6 +172,50 @@ function playerOf(room, body) {
   return p && body.playerToken && p.token === body.playerToken ? p : null;
 }
 
+function gradeAnswer(q, body) {
+  if (!q) return false;
+  if (q.type === "fill")
+    return String(body.text || "").trim().toLowerCase() ===
+      String(q.answerText || "").trim().toLowerCase() && !!q.answerText;
+  if (q.type === "multi") {
+    const got = [...new Set((body.choices || []).map(Number))].sort().join(",");
+    const want = [...(q.corrects || [q.correct])].sort().join(",");
+    return got === want && got !== "";
+  }
+  return Math.trunc(body.choice) === q.correct;
+}
+function revealAll(room, now) {
+  if (room.revealed) return { ok: true, changed: false };
+  const q = room.questions[room.currentQuestion];
+  const windowMs = (room.settings.answerSec > 0 ? room.settings.answerSec : 30) * 1000;
+  for (const [pid, a] of Object.entries(room.answers || {})) {
+    const p = room.players[pid];
+    if (!p) continue;
+    const correct = gradeAnswer(q, a);
+    const elapsed = Math.max(0, a.at - (room.armedAt || a.at));
+    const pts = correct
+      ? Math.max(1, Math.round(room.settings.points *
+          (0.5 + 0.5 * Math.max(0, 1 - elapsed / windowMs))))
+      : 0;
+    p.score += pts;
+    a.correct = correct; a.points = pts; a.elapsedMs = elapsed;
+    (room.answerLog ||= []).push({ round: room.round, question: q?.text || "",
+      name: p.name, correct, points: pts, elapsedMs: elapsed, at: now });
+  }
+  room.revealed = true;
+  room.phase = "locked";
+  room.answerDeadline = null;
+  room.history.push({ round: room.round, winnerName: "全員作答",
+    result: `已公佈（${Object.keys(room.answers || {}).length} 組作答）`, at: now, offsetMs: null });
+  if (room.settings.targetScore > 0) {
+    const top = Object.values(room.players).sort((a,b)=>b.score-a.score)[0];
+    if (top && top.score >= room.settings.targetScore) {
+      room.finished = true; room.championId = top.id;
+    }
+  }
+  room.updatedAt = now;
+  return { ok: true, changed: true };
+}
 export function applyAction(room, body, now = Date.now()) {
   const type = body.type;
 
@@ -208,10 +266,34 @@ export function applyAction(room, body, now = Date.now()) {
     if (room.winnerId !== p.id) return fail("只有搶答成功嘅組別可以答", 409);
     const q = room.questions[room.currentQuestion];
     if (!q) return fail("而家冇題目", 409);
-    const choice = Math.trunc(body.choice);
-    if (!(choice >= 0 && choice < q.options.length)) return fail("選項唔啱");
+    const ok = gradeAnswer(q, body);
+    (room.answerLog ||= []).push({ round: room.round, question: q.text,
+      name: p.name, correct: ok, points: ok ? room.settings.points : 0,
+      elapsedMs: room.buzzes.find((b) => b.playerId === p.id)?.offsetMs ?? null, at: now });
     return applyAction(room,
-      { type: choice === q.correct ? "correct" : "wrong", hostToken: room.hostToken }, now);
+      { type: ok ? "correct" : "wrong", hostToken: room.hostToken }, now);
+  }
+
+  if (type === "answerAll") {
+    const p = playerOf(room, body);
+    if (!p) return fail("未加入房間", 401);
+    if (room.settings.mode !== "all" || room.phase !== "armed" || room.revealed)
+      return fail("而家唔係全員作答時間", 409);
+    if ((room.answers ||= {})[p.id]) return fail("你已經答咗", 409);
+    room.answers[p.id] = { choice: body.choice, choices: body.choices,
+      text: String(body.text || "").slice(0, 100), at: now };
+    room.updatedAt = now;
+    const online = Object.values(room.players).filter((x) => x.online && !x.manual);
+    if (online.length && online.every((x) => room.answers[x.id]))
+      revealAll(room, now);
+    return done();
+  }
+  if (type === "reportAway") {
+    const p = playerOf(room, body);
+    if (!p) return fail("未加入房間", 401);
+    p.awayCount = (p.awayCount || 0) + 1;
+    room.updatedAt = now;
+    return done();
   }
 
   // Everything below is host-only.
@@ -226,9 +308,17 @@ export function applyAction(room, body, now = Date.now()) {
       room.winnerId = null;
       room.buzzes = [];
       room.excluded = [];
-      room.answerDeadline = null;
+      room.answers = {};
+      room.revealed = false;
+      room.answerDeadline = room.settings.mode === "all"
+        ? now + (room.settings.answerSec > 0 ? room.settings.answerSec : 30) * 1000
+        : null;
       room.updatedAt = now;
       return done();
+    }
+    case "revealAll": {
+      if (room.settings.mode !== "all") return fail("唔係全員作答模式", 409);
+      return revealAll(room, now);
     }
     case "reset": {
       room.phase = "idle";
@@ -238,10 +328,15 @@ export function applyAction(room, body, now = Date.now()) {
       room.excluded = [];
       room.earlyUntil = {};
       room.answerDeadline = null;
+      room.answers = {};
+      room.revealed = false;
       room.updatedAt = now;
       return done();
     }
     case "next": {
+      if (room.settings.mode === "all" && room.revealed &&
+          room.currentQuestion >= 0 && room.currentQuestion < room.questions.length - 1)
+        room.currentQuestion += 1;
       room.round += 1;
       room.phase = "idle";
       room.armedAt = null;
@@ -250,6 +345,8 @@ export function applyAction(room, body, now = Date.now()) {
       room.excluded = [];
       room.earlyUntil = {};
       room.answerDeadline = null;
+      room.answers = {};
+      room.revealed = false;
       room.updatedAt = now;
       return done();
     }
@@ -317,6 +414,7 @@ export function applyAction(room, body, now = Date.now()) {
         room.settings.totalRounds = Math.max(0, Math.min(200, Math.trunc(body.totalRounds)));
       if (Number.isFinite(body.targetScore))
         room.settings.targetScore = Math.max(0, Math.min(100000, Math.trunc(body.targetScore)));
+      if (body.mode === "buzz" || body.mode === "all") room.settings.mode = body.mode;
       if (typeof body.locked === "boolean") room.locked = body.locked;
       if (typeof body.password === "string") room.password = body.password.slice(0, 32);
       room.updatedAt = now;
@@ -332,7 +430,12 @@ export function applyAction(room, body, now = Date.now()) {
         category: String(q.category || "").slice(0, 40),
         difficulty: String(q.difficulty || "").slice(0, 20),
         image: /^https:\/\//.test(q.image || "") ? String(q.image).slice(0, 500) : "",
-      })).filter((q) => q.text && q.options.length >= 2);
+        type: ["mc","tf","fill","multi"].includes(q.type) ? q.type : "mc",
+        corrects: Array.isArray(q.corrects)
+          ? q.corrects.map(Number).filter((n) => n >= 0 && n <= 3) : [],
+        answerText: String(q.answerText || "").slice(0, 100),
+        explanation: String(q.explanation || "").slice(0, 500),
+      })).filter((q) => q.text && (q.type === "fill" ? q.answerText : q.options.length >= 2));
       room.currentQuestion = room.questions.length ? 0 : -1;
       room.updatedAt = now;
       return done();
@@ -418,6 +521,9 @@ export function applyAction(room, body, now = Date.now()) {
       room.finished = false;
       room.championId = null;
       room.scoreRounds = [];
+      room.answerLog = [];
+      room.answers = {};
+      room.revealed = false;
       room.adjustStack = [];
       room.updatedAt = now;
       return done();

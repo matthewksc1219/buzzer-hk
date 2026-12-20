@@ -203,6 +203,49 @@ try {
   await host("removePlayer", { playerId: manual.id });
   await host("clearScores");
 
+  // --- batch 5: all-answer mode, types, explanation, away ---
+  await host("clearScores");
+  await host("setQuestions", { questions: [
+    { text: "2+2=?", options: ["3","4"], correct: 1, explanation: "2加2等於4" },
+    { text: "香港首都是？", type: "fill", answerText: "冇首都", options: [] },
+    { text: "邊啲係水果？", type: "multi", options: ["蘋果","石頭","香蕉"],
+      correct: 0, corrects: [0,2] },
+  ]});
+  await host("settings", { mode: "all", answerSec: 30, points: 10 });
+  st = (await host("arm")).data.state;
+  assert.equal(st.question.explanation, "", "explanation hidden before reveal");
+  assert.equal(st.question.correct, null, "correct hidden before reveal");
+  const ansAll = (t, body) => post(`/api/rooms/${code}/action`,
+    { type: "answerAll", playerId: t.playerId, playerToken: t.playerToken, ...body });
+  await ansAll(teams[0], { choice: 1 });
+  await ansAll(teams[1], { choice: 0 });
+  const dup = await ansAll(teams[0], { choice: 1 });
+  assert.equal(dup.status, 409, "duplicate answer rejected");
+  st = (await host("revealAll")).data.state;
+  assert.equal(st.revealed, true);
+  assert.equal(st.question.explanation, "2加2等於4");
+  const t1 = st.players.find(p => p.name === "第一組");
+  const t2 = st.players.find(p => p.name === "第二組");
+  assert.ok(t1.score >= 5 && t1.score <= 10, "speed points for correct");
+  assert.equal(t2.score, 0, "no points for wrong");
+  assert.equal(st.answerLog.length, 2);
+  await host("next");
+  await host("arm");
+  await ansAll(teams[0], { text: "冇首都" });
+  st = (await host("revealAll")).data.state;
+  assert.ok(st.players.find(p => p.name === "第一組").score > t1.score, "fill graded");
+  await host("next");
+  await host("arm");
+  await ansAll(teams[1], { choices: [2,0] });
+  st = (await host("revealAll")).data.state;
+  assert.ok(st.players.find(p => p.name === "第二組").score > 0, "multi graded");
+  await post(`/api/rooms/${code}/action`,
+    { type: "reportAway", playerId: teams[0].playerId, playerToken: teams[0].playerToken });
+  await sleep(150);
+  assert.equal(hostEvents.last().players.find(p => p.name === "第一組").awayCount, 1);
+  await host("settings", { mode: "buzz" });
+  await host("clearScores");
+
   hostEvents.close();
   console.log("local server tests: PASS");
 
