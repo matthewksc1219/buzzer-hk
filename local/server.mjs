@@ -112,8 +112,10 @@ const server = http.createServer(async (req, res) => {
     if (!/^[a-zA-Z0-9._-]+$/.test(name)) return sendJson(res, 404, { error: "not found" });
     const file = await readFile(path.join(publicDir, name)).catch(() => null);
     if (!file) return sendJson(res, 404, { error: "not found" });
-    res.writeHead(200, { "content-type": name.endsWith(".js")
-      ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",
+    const types = { ".js":"text/javascript; charset=utf-8",
+      ".json":"application/manifest+json", ".svg":"image/svg+xml" };
+    const ext = name.slice(name.lastIndexOf("."));
+    res.writeHead(200, { "content-type": types[ext] || "text/html; charset=utf-8",
       "cache-control": "no-store" });
     return res.end(file);
   } catch (e) {

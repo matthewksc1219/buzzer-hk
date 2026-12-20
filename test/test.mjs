@@ -163,6 +163,29 @@ try {
   await sleep(150);
   assert.equal(hostEvents.last().players.find(p => p.name === "第一組").pingMs, 42);
 
+  // --- batch 3: target score finish, question meta, shuffle ---
+  await host("clearScores");
+  await host("settings", { targetScore: 10, totalRounds: 0 });
+  await host("setQuestions", { questions: [
+    { text: "分類題？", options: ["甲","乙"], correct: 0,
+      category: "常識", difficulty: "易", image: "https://example.com/a.png" },
+    { text: "第二題？", options: ["甲","乙"], correct: 1 },
+  ]});
+  st = (await host("reset")).data.state;
+  assert.equal(st.question.category, "常識");
+  assert.equal(st.question.image, "https://example.com/a.png");
+  await host("shuffleQuestions");
+  await host("setQuestion", { index: -1 });
+  await host("arm");
+  await buzz(teams[0]);
+  const fin = await host("correct");
+  assert.equal(fin.data.state.finished, true, "target score finishes match");
+  assert.equal(fin.data.state.championId, teams[0].playerId);
+  assert.equal((await host("arm")).status, 409, "cannot arm after finish");
+  st = (await host("clearScores")).data.state;
+  assert.equal(st.finished, false);
+  await host("settings", { targetScore: 0 });
+
   hostEvents.close();
   console.log("local server tests: PASS");
 

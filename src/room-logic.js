@@ -36,7 +36,9 @@ export function createRoom(code, now = Date.now()) {
     buzzes: [], // {playerId, name, at, offsetMs}
     excluded: [], // playerIds barred for the rest of this round (wrong answer)
     earlyUntil: {}, // playerId -> timestamp
-    settings: { points: 10, earlyLockSec: 3, answerSec: 30 },
+    settings: { points: 10, earlyLockSec: 3, answerSec: 30, totalRounds: 0, targetScore: 0 },
+    finished: false,
+    championId: null,
     answerDeadline: null,
     locked: false,
     password: "",
@@ -70,9 +72,14 @@ export function publicState(room, now = Date.now()) {
     question: room.currentQuestion >= 0 && room.questions[room.currentQuestion]
       ? { index: room.currentQuestion, total: room.questions.length,
           text: room.questions[room.currentQuestion].text,
-          options: room.questions[room.currentQuestion].options }
+          options: room.questions[room.currentQuestion].options,
+          category: room.questions[room.currentQuestion].category || "",
+          difficulty: room.questions[room.currentQuestion].difficulty || "",
+          image: room.questions[room.currentQuestion].image || "" }
       : null,
     questionCount: room.questions.length,
+    finished: room.finished,
+    championId: room.championId,
     players: Object.values(room.players)
       .map((p) => ({ id: p.id, name: p.name, score: p.score, online: !!p.online,
         color: p.color || "#38bdf8", pingMs: p.pingMs ?? null }))
@@ -209,6 +216,7 @@ export function applyAction(room, body, now = Date.now()) {
 
   switch (type) {
     case "arm": {
+      if (room.finished) return fail("比賽已完結，請清除分數重新開始", 409);
       if (room.phase === "armed") return fail("已經開始咗搶答", 409);
       room.phase = "armed";
       room.armedAt = now;
@@ -254,6 +262,12 @@ export function applyAction(room, body, now = Date.now()) {
       room.round += 1;
       if (room.currentQuestion >= 0 && room.currentQuestion < room.questions.length - 1)
         room.currentQuestion += 1;
+      if ((room.settings.targetScore > 0 && w.score >= room.settings.targetScore) ||
+          (room.settings.totalRounds > 0 && room.round > room.settings.totalRounds)) {
+        room.finished = true;
+        const top = Object.values(room.players).sort((a,b)=>b.score-a.score)[0];
+        room.championId = top ? top.id : w.id;
+      }
       room.phase = "idle";
       room.armedAt = null;
       room.winnerId = null;
@@ -296,6 +310,10 @@ export function applyAction(room, body, now = Date.now()) {
         room.settings.earlyLockSec = Math.max(0, Math.min(30, Math.trunc(body.earlyLockSec)));
       if (Number.isFinite(body.answerSec))
         room.settings.answerSec = Math.max(0, Math.min(600, Math.trunc(body.answerSec)));
+      if (Number.isFinite(body.totalRounds))
+        room.settings.totalRounds = Math.max(0, Math.min(200, Math.trunc(body.totalRounds)));
+      if (Number.isFinite(body.targetScore))
+        room.settings.targetScore = Math.max(0, Math.min(100000, Math.trunc(body.targetScore)));
       if (typeof body.locked === "boolean") room.locked = body.locked;
       if (typeof body.password === "string") room.password = body.password.slice(0, 32);
       room.updatedAt = now;
@@ -308,7 +326,19 @@ export function applyAction(room, body, now = Date.now()) {
         options: (Array.isArray(q.options) ? q.options : []).slice(0, 4)
           .map((o) => String(o).slice(0, 120)),
         correct: Math.max(0, Math.min(3, Math.trunc(q.correct) || 0)),
+        category: String(q.category || "").slice(0, 40),
+        difficulty: String(q.difficulty || "").slice(0, 20),
+        image: /^https:\/\//.test(q.image || "") ? String(q.image).slice(0, 500) : "",
       })).filter((q) => q.text && q.options.length >= 2);
+      room.currentQuestion = room.questions.length ? 0 : -1;
+      room.updatedAt = now;
+      return done();
+    }
+    case "shuffleQuestions": {
+      for (let i = room.questions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [room.questions[i], room.questions[j]] = [room.questions[j], room.questions[i]];
+      }
       room.currentQuestion = room.questions.length ? 0 : -1;
       room.updatedAt = now;
       return done();
@@ -345,6 +375,8 @@ export function applyAction(room, body, now = Date.now()) {
       for (const p of Object.values(room.players)) p.score = 0;
       room.history = [];
       room.round = 1;
+      room.finished = false;
+      room.championId = null;
       room.updatedAt = now;
       return done();
     }

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>搶答器 Buzzer HK</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
 <style>
   :root{--bg:#0f172a;--card:#1e293b;--card2:#273549;--text:#f8fafc;--muted:#94a3b8;
     --green:#22c55e;--red:#ef4444;--amber:#f59e0b;--blue:#38bdf8;--radius:16px}
@@ -77,6 +79,9 @@
   <h1>🔔 搶答器</h1>
   <span class="pill" id="modePill">未入房</span>
   <span class="spacer"></span>
+  <select id="langSel" style="font:inherit;border-radius:999px;padding:4px 8px;background:var(--card2);color:var(--text);border:0">
+    <option value="zh-Hant">繁體</option><option value="zh-Hans">简体</option><option value="en">EN</option>
+  </select>
   <span class="pill"><span class="dot" id="connDot"></span><span id="connText">未連線</span></span>
 </header>
 <main>
@@ -124,13 +129,23 @@
           <div class="row" style="margin-top:10px">
             <button id="lockBtn" style="flex:1">🔒 鎖房</button>
           </div>
+          <label>總回合（0 = 不限）</label>
+          <input id="totalRoundsInput" type="number" value="0" min="0" max="200">
+          <label>目標分數（0 = 不設，先到者勝）</label>
+          <input id="targetScoreInput" type="number" value="0" min="0">
+          <label><input type="checkbox" id="voiceToggle" style="width:auto"> 廣東話語音播報成功組名</label>
           <button id="saveSettingsBtn" style="margin-top:10px;width:100%">儲存設定</button>
+          <button id="remoteBtn" style="margin-top:8px;width:100%">📱 複製主持遙控連結</button>
           <details style="margin-top:12px">
             <summary>📝 題目模式</summary>
             <p class="small">每行一題，格式：題目|A選項|B選項|C選項|D選項|正確字母<br>
             例如：香港最高山峰係？|大帽山|鳳凰山|大東山|獅子山|A</p>
             <textarea id="questionsInput" placeholder="貼上題目，每行一題"></textarea>
             <button id="loadQuestionsBtn" style="width:100%;margin-top:8px">載入題目</button>
+            <label>或匯入 CSV／TXT 檔（同上格式，逗號或 | 分隔）</label>
+            <input id="questionsFile" type="file" accept=".csv,.txt">
+            <button id="shuffleQBtn" style="width:100%;margin-top:8px">🔀 隨機抽題（洗牌）</button>
+            <p class="small">進階格式：分類|難度|題目|A|B|C|D|正確字母|圖片網址</p>
             <div class="row" style="margin-top:8px">
               <button id="prevQBtn" style="flex:1">上一題</button>
               <button id="nextQBtn" style="flex:1">下一題</button>
@@ -152,6 +167,8 @@
           <div id="orderText" class="small"></div>
           <div id="hostCountdown" class="countdown"></div>
           <div id="hostQuestion" style="font-size:19px;margin-top:6px"></div>
+          <img id="hostQImage" style="max-width:100%;max-height:220px;border-radius:12px;display:none;margin:8px auto">
+          <div id="awardBox" style="display:none;font-size:30px;font-weight:900;color:var(--amber)"></div>
         </div>
         <div class="row">
           <button class="primary" id="armBtn" style="flex:2;padding:18px;font-size:22px">▶ 開始搶答</button>
@@ -188,6 +205,7 @@
     <div id="playerStatus">等待主持人開始…</div>
     <div id="playerCountdown" class="countdown" style="text-align:center"></div>
     <div id="playerQuestion" style="font-size:20px;text-align:center"></div>
+    <img id="playerQImage" style="max-width:100%;max-height:240px;border-radius:12px;display:none;margin:0 auto">
     <div id="optionsBox"></div>
     <button id="buzzBtn">等一等</button>
     <div class="card"><b>搶答次序</b><div id="playerOrder" class="small">未有人搶答</div></div>
@@ -200,6 +218,7 @@
     </div>
     <div class="card" style="flex:1;display:flex;flex-direction:column;justify-content:center">
       <div id="screenQuestion" style="font-size:clamp(22px,4vw,40px);font-weight:700"></div>
+      <img id="screenQImage" style="max-width:80%;max-height:36vh;border-radius:16px;display:none;margin:10px auto">
       <div id="screenWinner">—</div>
       <div id="screenCountdown" class="countdown"></div>
       <div id="screenOrder" style="font-size:20px;color:var(--muted)"></div>
@@ -209,6 +228,19 @@
         <div class="small">掃 QR 加入搶答</div></div>
       <div class="card" style="text-align:left"><b>分數榜</b>
         <table><tbody id="screenScores"></tbody></table></div>
+    </div>
+  </section>
+  <!-- Host remote -->
+  <section id="remoteView" class="hidden" style="flex:1;display:flex;flex-direction:column;gap:12px">
+    <div id="remoteStatus" style="text-align:center;font-size:26px;font-weight:800">遙控模式</div>
+    <button class="primary" id="remoteArm" style="flex:1;font-size:34px">▶ 開始搶答</button>
+    <div class="row">
+      <button class="primary" id="remoteCorrect" style="flex:1;padding:22px;font-size:22px">✅ 答對</button>
+      <button class="danger" id="remoteWrong" style="flex:1;padding:22px;font-size:22px">❌ 答錯</button>
+    </div>
+    <div class="row">
+      <button id="remoteReset" style="flex:1;padding:18px">重設本題</button>
+      <button id="remoteNext" style="flex:1;padding:18px">下一題</button>
     </div>
   </section>
 </main>
@@ -237,6 +269,35 @@ function beep(freq=880, ms=220){ try{
   g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+ms/1000);
   o.start(); o.stop(audioCtx.currentTime+ms/1000);
 }catch(e){} }
+const I18N = {
+  createBtn:["🎤 我係主持人，開新房","🎤 我是主持人，开新房","🎤 I'm the host, create room"],
+  joinBtn:["✋ 加入搶答","✋ 加入抢答","✋ Join buzzer"],
+  armBtn:["▶ 開始搶答","▶ 开始抢答","▶ Start buzzing"],
+  resetBtn:["重設本題","重设本题","Reset"],
+  nextBtn:["下一題","下一题","Next"],
+  correctBtn:["✅ 答對加分","✅ 答对加分","✅ Correct"],
+  wrongBtn:["❌ 答錯，開放下一位","❌ 答错，开放下一位","❌ Wrong, next player"],
+  saveSettingsBtn:["儲存設定","储存设定","Save settings"],
+  screenBtn:["📺 開觀眾模式","📺 开观众模式","📺 Audience screen"],
+  copyLinkBtn:["複製加入連結","复制加入链接","Copy join link"],
+};
+let lang = localStorage.getItem("buzzer-lang") || "zh-Hant";
+function applyLang(){
+  const i = lang==="zh-Hans"?1:lang==="en"?2:0;
+  for(const [id,texts] of Object.entries(I18N)) if($(id)) $(id).textContent = texts[i];
+  document.documentElement.lang = lang;
+}
+function speakWinner(name){
+  if(!$("voiceToggle")?.checked && role!=="screen") return;
+  try{
+    const u = new SpeechSynthesisUtterance(name + " 搶答成功");
+    const voices = speechSynthesis.getVoices();
+    u.voice = voices.find(v=>/yue|zh[-_]HK/i.test(v.lang)) ||
+              voices.find(v=>/^zh/i.test(v.lang)) || null;
+    u.lang = u.voice ? u.voice.lang : "zh-HK";
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }catch(e){}
+}
 async function api(path, body){
   const r = await fetch(path,{method:"POST",headers:{"content-type":"application/json"},
     body:JSON.stringify(body||{})});
@@ -264,7 +325,7 @@ function connectEvents(){
 async function wakeLock(){ try{ await navigator.wakeLock?.request("screen"); }catch(e){} }
 
 function show(view){
-  for(const id of ["home","hostView","playerView","screenView"]) $(id).classList.toggle("hidden", id!==view);
+  for(const id of ["home","hostView","playerView","screenView","remoteView"]) $(id).classList.toggle("hidden", id!==view);
   if(view==="hostView") $("hostView").style.display="flex";
 }
 function joinUrl(){ return `${location.origin}${location.pathname}?room=${roomCode}`; }
@@ -291,6 +352,7 @@ async function joinRoom(code, name){
 function enterRoom(initialState){
   $("modePill").innerHTML = role==="host" ? `主持人 · 房號 <b>${roomCode}</b>`
     : role==="screen" ? `觀眾模式 · 房號 <b>${roomCode}</b>`
+    : role==="remote" ? `主持遙控 · 房號 <b>${roomCode}</b>`
     : `參賽者 · 房號 <b>${roomCode}</b>`;
   if(role==="host"){
     show("hostView");
@@ -299,6 +361,8 @@ function enterRoom(initialState){
       const qr = qrcode(0,"M"); qr.addData(joinUrl()); qr.make();
       $("qrBox").innerHTML = qr.createSvgTag(6,12);
     }catch(e){ $("qrBox").textContent = joinUrl(); }
+  }else if(role==="remote"){
+    show("remoteView");
   }else if(role==="screen"){
     show("screenView");
     $("screenRoom").textContent = roomCode;
@@ -326,7 +390,10 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g,
 function render(s){
   state = s;
   if(s.winnerId && s.winnerId!==lastWinnerId){
-    if(role==="host") beep(880,260);
+    if(role==="host" || role==="screen"){
+      beep(880,260);
+      const w=s.players.find(p=>p.id===s.winnerId); if(w) speakWinner(w.name);
+    }
     if(role==="player"){
       if(s.winnerId===playerId){ beep(1046,300); navigator.vibrate?.([120,60,120]); }
       else navigator.vibrate?.(80);
@@ -336,6 +403,7 @@ function render(s){
   if(role==="host") renderHost(s);
   else if(role==="player") renderPlayer(s);
   else if(role==="screen") renderScreen(s);
+  else if(role==="remote") renderRemote(s);
   updateCountdowns();
 }
 
@@ -357,6 +425,13 @@ function renderHost(s){
   $("pointsInput").value = s.settings.points;
   $("earlyInput").value = s.settings.earlyLockSec;
   $("answerSecInput").value = s.settings.answerSec;
+  $("totalRoundsInput").value = s.settings.totalRounds;
+  $("targetScoreInput").value = s.settings.targetScore;
+  const champ = s.players.find(p=>p.id===s.championId);
+  $("awardBox").style.display = s.finished && champ ? "block" : "none";
+  if(s.finished && champ) $("awardBox").textContent = `🏆 冠軍：${champ.name}（${champ.score} 分）`;
+  $("hostQImage").src = s.question?.image || "";
+  $("hostQImage").style.display = s.question?.image ? "block" : "none";
   $("lockBtn").textContent = s.locked ? "🔓 解鎖房間" : "🔒 鎖房";
   $("winnerName").style.color = winner ? (winner.color||"") : "";
   $("hostQuestion").textContent = s.question
@@ -426,6 +501,8 @@ function renderPlayer(s){
     status.textContent=`第 ${s.round} 題，等待主持人開始（而家撳會偷步）`;
   }
   $("playerOrder").innerHTML = orderHtml(s);
+  $("playerQImage").src = s.question?.image || "";
+  $("playerQImage").style.display = s.question?.image ? "block" : "none";
   $("playerQuestion").textContent = s.question
     ? `第 ${s.question.index+1} 題：${s.question.text}` : "";
   const canAnswer = s.question && s.winnerId===playerId;
@@ -440,7 +517,10 @@ function renderScreen(s){
   const winner = s.players.find(p=>p.id===s.winnerId);
   $("screenPhase").textContent = `第 ${s.round} 題 · ` + (
     s.phase==="idle" ? "等待開始" : s.phase==="armed" ? "搶答進行中！" : "搶答成功");
-  $("screenQuestion").textContent = s.question ? s.question.text : "";
+  $("screenQuestion").textContent = s.finished
+    ? "🏆 比賽完結" : s.question ? s.question.text : "";
+  $("screenQImage").src = s.question?.image || "";
+  $("screenQImage").style.display = s.question?.image && !s.finished ? "block" : "none";
   $("screenWinner").textContent = winner ? `🏆 ${winner.name}` :
     s.phase==="armed" ? "搶答中…" : "—";
   $("screenWinner").style.color = winner ? (winner.color||"") : "";
@@ -493,20 +573,72 @@ $("saveSettingsBtn").onclick=()=>action("settings",{
   points:Number($("pointsInput").value),
   earlyLockSec:Number($("earlyInput").value),
   answerSec:Number($("answerSecInput").value),
+  totalRounds:Number($("totalRoundsInput").value),
+  targetScore:Number($("targetScoreInput").value),
   password:$("roomPasswordInput").value}).then(()=>toast("設定已儲存")).catch(()=>{});
 $("lockBtn").onclick=()=>action("settings",{locked:!(state&&state.locked)})
   .then(()=>toast(state&&state.locked?"已鎖房":"已解鎖")).catch(()=>{});
 $("screenBtn").onclick=()=>window.open(
   `${location.origin}${location.pathname}?room=${roomCode}&role=screen`,"_blank");
+function parseQuestions(text){
+  return text.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{
+    const parts=l.split(/[|,]/).map(x=>x.trim());
+    let image="";
+    if(/^https:\/\//.test(parts[parts.length-1])) image=parts.pop();
+    const letter=(parts.pop()||"A").toUpperCase();
+    const correct="ABCD".indexOf(letter);
+    if(parts.length>=7) // 分類|難度|題目|A|B|C|D
+      return {category:parts[0],difficulty:parts[1],text:parts[2],
+        options:parts.slice(3,7),correct,image};
+    return {text:parts[0],options:parts.slice(1,5),correct,image};
+  }).filter(q=>q.text && q.options.length>=2 && q.correct>=0);
+}
 $("loadQuestionsBtn").onclick=()=>{
-  const questions = $("questionsInput").value.split("\n").map(l=>l.trim()).filter(Boolean)
-    .map(l=>{ const parts=l.split("|").map(x=>x.trim());
-      const letter=(parts.pop()||"A").toUpperCase();
-      return {text:parts[0], options:parts.slice(1), correct:"ABCD".indexOf(letter)}; })
-    .filter(q=>q.text && q.options.length>=2 && q.correct>=0);
+  const questions = parseQuestions($("questionsInput").value);
   if(!questions.length) return toast("題目格式唔啱，請檢查");
   action("setQuestions",{questions}).then(()=>toast(`已載入 ${questions.length} 題`)).catch(()=>{});
 };
+$("questionsFile").onchange=async(e)=>{
+  const f=e.target.files[0]; if(!f) return;
+  const questions=parseQuestions(await f.text());
+  if(!questions.length) return toast("檔案題目格式唔啱");
+  action("setQuestions",{questions}).then(()=>toast(`已匯入 ${questions.length} 題`)).catch(()=>{});
+};
+$("shuffleQBtn").onclick=()=>action("shuffleQuestions")
+  .then(()=>toast("已隨機洗牌")).catch(()=>{});
+$("remoteBtn").onclick=async()=>{
+  const url=`${location.origin}${location.pathname}?room=${roomCode}&role=remote&host=${hostToken}`;
+  try{ await navigator.clipboard.writeText(url);
+    toast("遙控連結已複製（只俾主持人，唔好公開）"); }
+  catch(e){ toast(url); }
+};
+function renderRemote(s){
+  const w=s.players.find(p=>p.id===s.winnerId);
+  $("remoteStatus").textContent = s.finished ? "🏆 比賽完結" :
+    w ? `🏆 ${w.name} 搶答成功` :
+    s.phase==="armed" ? "搶答進行中…" : `第 ${s.round} 題，等待開始`;
+  $("remoteArm").disabled = s.phase==="armed" || s.finished;
+  $("remoteCorrect").disabled = !w;
+  $("remoteWrong").disabled = !w;
+}
+$("remoteArm").onclick=()=>action("arm").catch(()=>{});
+$("remoteCorrect").onclick=()=>action("correct").catch(()=>{});
+$("remoteWrong").onclick=()=>action("wrong").catch(()=>{});
+$("remoteReset").onclick=()=>action("reset").catch(()=>{});
+$("remoteNext").onclick=()=>action("next").catch(()=>{});
+document.addEventListener("keydown",(e)=>{
+  if(role!=="host" || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||"")) return;
+  if(e.code==="Space"){ e.preventDefault(); action("arm").catch(()=>{}); }
+  else if(e.key==="Enter") action("correct").catch(()=>{});
+  else if(e.key.toLowerCase()==="x") action("wrong").catch(()=>{});
+  else if(e.key.toLowerCase()==="n") action("next").catch(()=>{});
+});
+$("langSel").value=lang;
+$("langSel").onchange=()=>{ lang=$("langSel").value;
+  localStorage.setItem("buzzer-lang",lang); applyLang(); };
+applyLang();
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
 $("prevQBtn").onclick=()=>state?.question &&
   action("setQuestion",{index:Math.max(0,state.question.index-1)}).catch(()=>{});
 $("nextQBtn").onclick=()=>state?.question &&
@@ -571,6 +703,9 @@ document.addEventListener("visibilitychange",()=>{
 (async()=>{
   const room=(params.get("room")||"").toUpperCase();
   if(room) $("joinCode").value=room;
+  if(room && params.get("role")==="remote" && params.get("host")){
+    roomCode=room; hostToken=params.get("host"); role="remote"; enterRoom(null); return;
+  }
   if(room && params.get("role")==="screen"){
     roomCode=room; role="screen"; enterRoom(null); return;
   }
