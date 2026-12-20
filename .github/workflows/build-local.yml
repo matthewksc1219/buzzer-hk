@@ -1,0 +1,44 @@
+name: Build local one-click apps
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            out: buzzer-hk-mac
+          - os: windows-latest
+            out: buzzer-hk-win.exe
+          - os: ubuntu-latest
+            out: buzzer-hk-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/build-local.mjs
+      - run: node --experimental-sea-config sea-config.json
+      - name: Copy node binary
+        shell: bash
+        run: cp "$(node -e 'console.log(process.execPath)')" "${{ matrix.out }}"
+      - name: Inject SEA blob
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            codesign --remove-signature "${{ matrix.out }}" || true
+            npx --yes postject "${{ matrix.out }}" NODE_SEA_BLOB dist/sea-prep.blob \
+              --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 \
+              --macho-segment-name NODE_SEA
+            codesign --sign - "${{ matrix.out }}"
+          else
+            npx --yes postject "${{ matrix.out }}" NODE_SEA_BLOB dist/sea-prep.blob \
+              --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.out }}
+          path: ${{ matrix.out }}
