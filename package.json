@@ -1,0 +1,1 @@
+{"description":"搶答器 WebApp：雲端即時版（Cloudflare Workers + Durable Objects）＋本地網絡版（Node）","devDependencies":{"wrangler":"^4.0.0"},"name":"buzzer-hk","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev","local":"node local/server.mjs","test":"node test/test.mjs"},"type":"module","version":"1.0.0"}

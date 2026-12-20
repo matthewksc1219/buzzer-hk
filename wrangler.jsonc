@@ -1,0 +1,1 @@
+{"assets":{"binding":"ASSETS","directory":"./public","run_worker_first":["/api/*"]},"compatibility_date":"2025-01-01","durable_objects":{"bindings":[{"class_name":"BuzzerRoom","name":"ROOMS"}]},"main":"src/worker.js","migrations":[{"new_sqlite_classes":["BuzzerRoom"],"tag":"v1"}],"name":"buzzer-hk"}
